@@ -30,6 +30,12 @@ type Difficulty = keyof typeof DIFFICULTY;
 type Phase     = 'setup' | 'debate' | 'scoring' | 'results';
 type TurnState = 'idle' | 'listening' | 'processing' | 'speaking';
 
+function formatTime(seconds: number): string {
+  const m = Math.floor(seconds / 60).toString().padStart(2, '0');
+  const s = (seconds % 60).toString().padStart(2, '0');
+  return `${m}:${s}`;
+}
+
 interface Message {
   id: number;
   role: 'user' | 'ai';
@@ -148,20 +154,25 @@ function FallacyBadge({ name, explanation }: { name: string; explanation: string
 
 export default function Page() {
   // ── Setup state
-  const [topic,      setTopic]      = useState(TOPICS[0]);
-  const [userSide,   setUserSide]   = useState<'for' | 'against'>('for');
-  const [difficulty, setDifficulty] = useState<Difficulty>('intermediate');
+  const [topic,       setTopic]       = useState(TOPICS[0]);
+  const [customTopic, setCustomTopic] = useState('');
+  const [userSide,    setUserSide]    = useState<'for' | 'against'>('for');
+  const [difficulty,  setDifficulty]  = useState<Difficulty>('intermediate');
 
   // ── App state
-  const [phase,          setPhase]          = useState<Phase>('setup');
-  const [turnState,      setTurnState]      = useState<TurnState>('idle');
-  const [messages,       setMessages]       = useState<Message[]>([]);
-  const [partialText,    setPartialText]    = useState('');
+  const [phase,           setPhase]           = useState<Phase>('setup');
+  const [turnState,       setTurnState]       = useState<TurnState>('idle');
+  const [messages,        setMessages]        = useState<Message[]>([]);
+  const [partialText,     setPartialText]     = useState('');
   const [streamingAiText, setStreamingAiText] = useState('');
-  const [scores,         setScores]         = useState<ScoreResult | null>(null);
-  const [errorMsg,       setErrorMsg]       = useState('');
+  const [scores,          setScores]          = useState<ScoreResult | null>(null);
+  const [errorMsg,        setErrorMsg]        = useState('');
+  const [elapsedSeconds,  setElapsedSeconds]  = useState(0);
+  const [turnCount,       setTurnCount]       = useState(0);
 
   // ── Stable refs
+  const timerRef          = useRef<ReturnType<typeof setInterval> | null>(null);
+  const activeTopicRef    = useRef('');
   const sttWsRef          = useRef<WebSocket | null>(null);
   const audioCtxRef       = useRef<AudioContext | null>(null);
   const streamRef         = useRef<MediaStream | null>(null);
@@ -218,6 +229,7 @@ export default function Page() {
         ...prev,
         { id: userMsgId, role: 'user', text: userText, fallacyLoading: true },
       ]);
+      setTurnCount((n) => n + 1);
       userStatementsRef.current.push(userText);
       historyRef.current.push({ role: 'user', content: userText });
 
@@ -276,16 +288,24 @@ export default function Page() {
   // ---------------------------------------------------------------------------
   // Start debate
   // ---------------------------------------------------------------------------
+  const activeTopic = customTopic.trim() || topic;
+
   const startDebate = useCallback(async () => {
+    const resolvedTopic = customTopic.trim() || topic;
+    activeTopicRef.current = resolvedTopic;
     setErrorMsg('');
     setMessages([]);
     setPartialText('');
     setStreamingAiText('');
     setScores(null);
+    setElapsedSeconds(0);
+    setTurnCount(0);
     historyRef.current        = [];
     userStatementsRef.current = [];
-    systemPromptRef.current   = buildSystemPrompt(topic, userSide, difficulty);
+    systemPromptRef.current   = buildSystemPrompt(resolvedTopic, userSide, difficulty);
     msgIdRef.current          = 0;
+
+    timerRef.current = setInterval(() => setElapsedSeconds((s) => s + 1), 1000);
 
     setPhase('debate');
     setTurnState('idle');
@@ -365,7 +385,7 @@ export default function Page() {
       setTurnState('speaking');
       suppressAudioRef.current = true;
       const openingMsg =
-        `Welcome to the debate. The topic is: "${topic}". You will argue ${userSide} this proposition. I will argue ${userSide === 'for' ? 'against' : 'for'} it. Make your opening statement.`;
+        `Welcome to the debate. The topic is: "${resolvedTopic}". You will argue ${userSide} this proposition. I will argue ${userSide === 'for' ? 'against' : 'for'} it. Make your opening statement.`;
       const aiOpeningId = msgIdRef.current++;
       setMessages([{ id: aiOpeningId, role: 'ai', text: openingMsg }]);
       speak(openingMsg, () => {
@@ -376,12 +396,13 @@ export default function Page() {
       setErrorMsg(err instanceof Error ? err.message : String(err));
       setPhase('setup');
     }
-  }, [topic, userSide, difficulty, handleUserTurn]);
+  }, [topic, customTopic, userSide, difficulty, handleUserTurn]);
 
   // ---------------------------------------------------------------------------
   // End debate
   // ---------------------------------------------------------------------------
   const endDebate = useCallback(async () => {
+    if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
     window.speechSynthesis?.cancel();
     suppressAudioRef.current  = false;
     sessionActiveRef.current  = false;
@@ -406,8 +427,8 @@ export default function Page() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           transcript: transcriptText(messages),
-          topic,
-          userSide: userSide === 'for' ? `FOR: "${topic}"` : `AGAINST: "${topic}"`,
+          topic: activeTopicRef.current,
+          userSide: userSide === 'for' ? `FOR: "${activeTopicRef.current}"` : `AGAINST: "${activeTopicRef.current}"`,
         }),
       });
       const data = (await res.json()) as ScoreResult;
@@ -455,9 +476,9 @@ export default function Page() {
               {TOPICS.map((t) => (
                 <button
                   key={t}
-                  onClick={() => setTopic(t)}
+                  onClick={() => { setTopic(t); setCustomTopic(''); }}
                   className={`text-left px-4 py-3 rounded-xl border-2 text-sm transition-all ${
-                    topic === t
+                    topic === t && !customTopic
                       ? 'border-violet-500 bg-violet-50 font-semibold text-violet-800'
                       : 'border-slate-200 bg-white text-slate-700 hover:border-violet-300 hover:bg-violet-50/50'
                   }`}
@@ -465,6 +486,19 @@ export default function Page() {
                   {t}
                 </button>
               ))}
+            </div>
+            <div className="mt-3">
+              <input
+                type="text"
+                value={customTopic}
+                onChange={(e) => setCustomTopic(e.target.value)}
+                placeholder="Or type your own topic…"
+                className={`w-full px-4 py-3 rounded-xl border-2 text-sm transition-all outline-none ${
+                  customTopic
+                    ? 'border-violet-500 bg-violet-50 text-violet-800'
+                    : 'border-slate-200 bg-white text-slate-700 focus:border-violet-300'
+                }`}
+              />
             </div>
           </section>
 
@@ -569,8 +603,8 @@ export default function Page() {
           {/* Topic recap */}
           <div className="bg-white rounded-2xl border border-violet-100 p-4 shadow-sm">
             <p className="text-xs text-violet-500 font-semibold uppercase tracking-widest mb-1">Topic</p>
-            <p className="text-slate-800 font-medium">"{topic}"</p>
-            <p className="text-xs text-slate-400 mt-1">You argued <strong>{userSide}</strong> · {DIFFICULTY[difficulty].label}</p>
+            <p className="text-slate-800 font-medium">"{activeTopicRef.current || topic}"</p>
+            <p className="text-xs text-slate-400 mt-1">You argued <strong>{userSide}</strong> · {DIFFICULTY[difficulty].label} · {formatTime(elapsedSeconds)} · {turnCount} turn{turnCount !== 1 ? 's' : ''}</p>
           </div>
 
           {scores ? (
@@ -633,7 +667,7 @@ export default function Page() {
         <div className="w-8 h-8 rounded-xl bg-violet-600 flex items-center justify-center text-white text-base shrink-0">⚔️</div>
         <div className="flex-1 min-w-0">
           <p className="text-xs text-violet-500 font-semibold uppercase tracking-widest">Debating</p>
-          <p className="text-sm font-semibold text-slate-800 truncate">"{topic}"</p>
+          <p className="text-sm font-semibold text-slate-800 truncate">"{activeTopicRef.current || topic}"</p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-semibold uppercase">
@@ -641,6 +675,12 @@ export default function Page() {
           </span>
           <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-semibold uppercase">
             AI: {userSide === 'for' ? 'against' : 'for'}
+          </span>
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-semibold tabular-nums">
+            ⏱ {formatTime(elapsedSeconds)}
+          </span>
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-semibold">
+            {turnCount} turn{turnCount !== 1 ? 's' : ''}
           </span>
           <button
             onClick={endDebate}

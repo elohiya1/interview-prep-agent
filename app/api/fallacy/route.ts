@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { BedrockRuntimeClient, InvokeModelCommand } from '@aws-sdk/client-bedrock-runtime';
 
-const MODEL_ID = process.env.BEDROCK_MODEL_ID ?? 'us.anthropic.claude-sonnet-4-20250514-v1:0';
+const MODEL_ID = process.env.FALLACY_MODEL_ID ?? 'us.anthropic.claude-haiku-4-5-20251001-v1:0';
 
 function makeClient() {
   return new BedrockRuntimeClient({
