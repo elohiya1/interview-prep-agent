@@ -1,101 +1,99 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ScoreResult } from './api/score/route';
+import type { PFJudgeResult } from './api/pf-judge/route';
 
 // ---------------------------------------------------------------------------
-// Constants
+// Topics
 // ---------------------------------------------------------------------------
 
-const TOPICS = [
-  'AI will do more harm than good',
-  'Social media has a net negative effect on society',
-  'Universal Basic Income should be implemented',
-  'Space exploration should be prioritized over ocean exploration',
-  'Remote work is better than office work',
-  'Cryptocurrencies should replace traditional banking',
+const PF_TOPICS = [
+  'The United States federal government should substantially increase its military presence in the Arctic.',
+  'The North Atlantic Treaty Organization should substantially increase its defense commitments to the Baltic states.',
+  'Increased United States federal regulation of cryptocurrency transactions and/or assets will produce more benefits than harms.',
+  'The US Federal Government should legalize all illicit drugs.',
+  'On balance, Turkey\'s membership is beneficial to NATO.',
+  'The United States federal government should implement the Medicare-For-All Act of 2019.',
 ];
 
-const DIFFICULTY = {
-  beginner:     { label: 'Beginner',     description: 'Gentle arguments, occasional concessions' },
-  intermediate: { label: 'Intermediate', description: 'Balanced, challenges weak reasoning' },
-  expert:       { label: 'Expert',       description: 'Relentless, exposes every flaw' },
-} as const;
-type Difficulty = keyof typeof DIFFICULTY;
+// ---------------------------------------------------------------------------
+// PF Speech Sequence
+// ---------------------------------------------------------------------------
+
+type SpeechId =
+  | 'pro-constructive'
+  | 'con-constructive'
+  | 'crossfire-1'
+  | 'pro-rebuttal'
+  | 'con-rebuttal'
+  | 'crossfire-2'
+  | 'pro-summary'
+  | 'con-summary'
+  | 'grand-crossfire'
+  | 'pro-final-focus'
+  | 'con-final-focus';
+
+interface SpeechSlot {
+  id: SpeechId;
+  label: string;
+  type: 'speech' | 'crossfire';
+  side?: 'pro' | 'con';
+  speaker?: 1 | 2;
+  duration: number; // seconds
+  crossfireSpeakers?: string;
+}
+
+const SEQUENCE: SpeechSlot[] = [
+  { id: 'pro-constructive',  label: 'Pro Constructive',  type: 'speech',    side: 'pro', speaker: 1, duration: 240 },
+  { id: 'con-constructive',  label: 'Con Constructive',  type: 'speech',    side: 'con', speaker: 1, duration: 240 },
+  { id: 'crossfire-1',       label: '1st Crossfire',     type: 'crossfire', duration: 180, crossfireSpeakers: '1st speakers' },
+  { id: 'pro-rebuttal',      label: 'Pro Rebuttal',      type: 'speech',    side: 'pro', speaker: 2, duration: 240 },
+  { id: 'con-rebuttal',      label: 'Con Rebuttal',      type: 'speech',    side: 'con', speaker: 2, duration: 240 },
+  { id: 'crossfire-2',       label: '2nd Crossfire',     type: 'crossfire', duration: 180, crossfireSpeakers: '2nd speakers' },
+  { id: 'pro-summary',       label: 'Pro Summary',       type: 'speech',    side: 'pro', speaker: 1, duration: 180 },
+  { id: 'con-summary',       label: 'Con Summary',       type: 'speech',    side: 'con', speaker: 1, duration: 180 },
+  { id: 'grand-crossfire',   label: 'Grand Crossfire',   type: 'crossfire', duration: 180, crossfireSpeakers: 'all speakers' },
+  { id: 'pro-final-focus',   label: 'Pro Final Focus',   type: 'speech',    side: 'pro', speaker: 2, duration: 120 },
+  { id: 'con-final-focus',   label: 'Con Final Focus',   type: 'speech',    side: 'con', speaker: 2, duration: 120 },
+];
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
-type Phase     = 'setup' | 'debate' | 'scoring' | 'results';
-type TurnState = 'idle' | 'listening' | 'processing' | 'speaking';
+type Phase = 'setup' | 'debate' | 'judging' | 'results';
+type SlotState = 'pending' | 'active' | 'done';
+type TurnState = 'idle' | 'listening' | 'processing' | 'speaking' | 'ai-generating';
 
-function formatTime(seconds: number): string {
-  const m = Math.floor(seconds / 60).toString().padStart(2, '0');
-  const s = (seconds % 60).toString().padStart(2, '0');
-  return `${m}:${s}`;
+interface CompletedSpeech {
+  slotId: SpeechId;
+  label: string;
+  text: string;
+  byUser: boolean;
 }
 
-interface Message {
-  id: number;
+interface CrossfireMessage {
   role: 'user' | 'ai';
   text: string;
-  fallacy?: { name: string; explanation: string } | null;
-  fallacyLoading?: boolean;
+}
+
+function formatTime(s: number) {
+  const m = Math.floor(s / 60).toString().padStart(2, '0');
+  return `${m}:${(s % 60).toString().padStart(2, '0')}`;
 }
 
 // ---------------------------------------------------------------------------
-// Helpers
+// TTS
 // ---------------------------------------------------------------------------
 
-function buildSystemPrompt(topic: string, userSide: 'for' | 'against', difficulty: Difficulty) {
-  const aiSide = userSide === 'for' ? 'against' : 'for';
-  const style: Record<Difficulty, string> = {
-    beginner:
-      'Argue at a high-school level. Make reasonable points but leave some gaps. ' +
-      'Occasionally make minor concessions when the human makes a good point.',
-    intermediate:
-      'Argue firmly and challenge weak reasoning with specific counterpoints. ' +
-      'Remain collegial but never concede without good reason.',
-    expert:
-      'Argue relentlessly using sophisticated logic, statistics, and precedent. ' +
-      'Expose every logical gap and never concede ground without overwhelming evidence. ' +
-      'Be pointed and aggressive but never personally rude.',
-  };
-
-  return (
-    `You are a debate opponent arguing ${aiSide} the proposition: "${topic}".\n` +
-    `${style[difficulty]}\n` +
-    `Rules:\n` +
-    `- Keep every response to 2–4 sentences MAX. This is a spoken debate.\n` +
-    `- Counter the human's most recent argument directly and specifically.\n` +
-    `- Never break character or acknowledge being an AI.\n` +
-    `- Never use bullet points or markdown — speak in natural sentences.`
-  );
-}
-
-function transcriptText(messages: Message[]): string {
-  return messages
-    .map((m) => `${m.role === 'user' ? 'User' : 'AI'}: ${m.text}`)
-    .join('\n');
-}
-
-// Browser TTS — simple wrapper around speechSynthesis
 function speak(text: string, onDone: () => void): void {
   if (typeof window === 'undefined' || !window.speechSynthesis) { onDone(); return; }
   window.speechSynthesis.cancel();
   const utt = new SpeechSynthesisUtterance(text);
   utt.rate  = 1.05;
-  utt.pitch = 1.0;
-  // Prefer a natural-sounding voice if available
   const voices  = window.speechSynthesis.getVoices();
   const natural = voices.find(
-    (v) =>
-      v.lang.startsWith('en') &&
-      (v.name.includes('Samantha') ||
-        v.name.includes('Karen') ||
-        v.name.includes('Google') ||
-        v.name.includes('Natural')),
+    (v) => v.lang.startsWith('en') && (v.name.includes('Samantha') || v.name.includes('Karen') || v.name.includes('Google') || v.name.includes('Natural')),
   );
   if (natural) utt.voice = natural;
   utt.onend   = () => onDone();
@@ -103,663 +101,906 @@ function speak(text: string, onDone: () => void): void {
   window.speechSynthesis.speak(utt);
 }
 
+function stopSpeaking() {
+  if (typeof window !== 'undefined') window.speechSynthesis?.cancel();
+}
+
 // ---------------------------------------------------------------------------
-// Sub-components
+// Bedrock streaming helper (client-side fetch)
 // ---------------------------------------------------------------------------
 
-function ScoreCard({
-  label,
-  score,
-  feedback,
+async function streamAISpeech(
+  speechId: string,
+  topic: string,
+  priorContext: string,
+  onChunk: (t: string) => void,
+): Promise<string> {
+  const res = await fetch('/api/pf-speech', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ speechId, topic, priorContext }),
+  });
+  const reader  = res.body!.getReader();
+  const decoder = new TextDecoder();
+  let full = '';
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    const chunk = decoder.decode(value, { stream: true });
+    full += chunk;
+    onChunk(full);
+  }
+  return full;
+}
+
+// ---------------------------------------------------------------------------
+// Setup screen
+// ---------------------------------------------------------------------------
+
+function SetupScreen({
+  onStart,
 }: {
-  label: string;
-  score: number;
-  feedback: string;
+  onStart: (opts: { topic: string; side: 'pro' | 'con'; speaker: 1 | 2 }) => void;
 }) {
-  const pct = (score / 10) * 100;
-  const color =
-    score >= 8 ? 'bg-emerald-500' : score >= 6 ? 'bg-violet-500' : score >= 4 ? 'bg-amber-500' : 'bg-rose-500';
+  const [topic,       setTopic]       = useState(PF_TOPICS[0]);
+  const [customTopic, setCustomTopic] = useState('');
+  const [side,        setSide]        = useState<'pro' | 'con'>('pro');
+  const [speaker,     setSpeaker]     = useState<1 | 2>(1);
+
+  const activeTopic = customTopic.trim() || topic;
+
   return (
-    <div className="bg-white rounded-2xl border border-violet-100 p-4 shadow-sm">
-      <div className="flex items-center justify-between mb-2">
-        <span className="text-sm font-semibold text-slate-700">{label}</span>
-        <span className="text-lg font-bold text-slate-900">{score}<span className="text-slate-400 text-sm font-normal">/10</span></span>
+    <main className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 flex flex-col font-sans text-white">
+      <header className="border-b border-white/10 px-6 py-4 flex items-center gap-3">
+        <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center text-lg shadow">🏛️</div>
+        <div>
+          <h1 className="font-bold text-white">PF Debate Coach</h1>
+          <p className="text-blue-400 text-xs">Public Forum · AssemblyAI STT · Claude</p>
+        </div>
+      </header>
+
+      <div className="flex-1 max-w-3xl w-full mx-auto px-4 py-10 flex flex-col gap-8">
+
+        {/* Topic */}
+        <section>
+          <h2 className="font-semibold text-slate-300 text-sm uppercase tracking-wider mb-3">Resolution</h2>
+          <div className="flex flex-col gap-2">
+            {PF_TOPICS.map((t) => (
+              <button
+                key={t}
+                onClick={() => { setTopic(t); setCustomTopic(''); }}
+                className={`text-left px-4 py-3 rounded-xl border text-sm transition-all ${
+                  topic === t && !customTopic
+                    ? 'border-blue-500 bg-blue-600/20 text-white font-medium'
+                    : 'border-white/10 bg-white/5 text-slate-300 hover:border-blue-400/50 hover:bg-white/10'
+                }`}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+          <input
+            type="text"
+            value={customTopic}
+            onChange={(e) => setCustomTopic(e.target.value)}
+            placeholder="Or type a custom resolution…"
+            className={`w-full mt-2 px-4 py-3 rounded-xl border text-sm outline-none bg-white/5 transition-all ${
+              customTopic ? 'border-blue-500 text-white' : 'border-white/10 text-slate-400 focus:border-blue-400/50'
+            }`}
+          />
+        </section>
+
+        {/* Side */}
+        <section>
+          <h2 className="font-semibold text-slate-300 text-sm uppercase tracking-wider mb-3">Your Side</h2>
+          <div className="flex gap-3">
+            {(['pro', 'con'] as const).map((s) => (
+              <button
+                key={s}
+                onClick={() => setSide(s)}
+                className={`flex-1 py-3 rounded-xl border font-semibold text-sm uppercase transition-all ${
+                  side === s
+                    ? s === 'pro'
+                      ? 'border-emerald-500 bg-emerald-600/20 text-emerald-300'
+                      : 'border-rose-500 bg-rose-600/20 text-rose-300'
+                    : 'border-white/10 bg-white/5 text-slate-400 hover:border-white/20'
+                }`}
+              >
+                {s === 'pro' ? '✅ Pro (For)' : '❌ Con (Against)'}
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {/* Speaker */}
+        <section>
+          <h2 className="font-semibold text-slate-300 text-sm uppercase tracking-wider mb-3">Your Speaker Position</h2>
+          <div className="flex gap-3">
+            {([1, 2] as const).map((sp) => (
+              <button
+                key={sp}
+                onClick={() => setSpeaker(sp)}
+                className={`flex-1 py-3 px-2 rounded-xl border text-sm transition-all ${
+                  speaker === sp
+                    ? 'border-blue-500 bg-blue-600/20 text-blue-200 font-semibold'
+                    : 'border-white/10 bg-white/5 text-slate-400 hover:border-white/20'
+                }`}
+              >
+                <div className="font-semibold">{sp === 1 ? '1st Speaker' : '2nd Speaker'}</div>
+                <div className="text-xs text-slate-500 mt-0.5">
+                  {sp === 1 ? 'Constructive + Summary' : 'Rebuttal + Final Focus'}
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {/* What you'll speak */}
+        <section className="bg-white/5 rounded-xl border border-white/10 p-4">
+          <p className="text-xs text-slate-400 uppercase tracking-wider font-semibold mb-2">Your speeches this round</p>
+          <div className="flex flex-col gap-1">
+            {SEQUENCE.filter((s) => s.type === 'speech' && s.side === side && s.speaker === speaker).map((s) => (
+              <div key={s.id} className="flex items-center gap-2 text-sm text-slate-300">
+                <span className="w-1.5 h-1.5 rounded-full bg-blue-400 shrink-0" />
+                {s.label} <span className="text-slate-500">({formatTime(s.duration)})</span>
+              </div>
+            ))}
+            <div className="text-xs text-slate-500 mt-1">AI generates + speaks all other speeches. Crossfire is live back-and-forth.</div>
+          </div>
+        </section>
+
+        <button
+          onClick={() => onStart({ topic: activeTopic, side, speaker })}
+          className="w-full py-4 bg-blue-600 hover:bg-blue-500 active:scale-[0.99] text-white rounded-2xl font-semibold text-lg transition-all shadow-lg shadow-blue-900/50"
+        >
+          Start Round 🏛️
+        </button>
       </div>
-      <div className="h-1.5 bg-slate-100 rounded-full mb-2">
-        <div className={`h-1.5 rounded-full transition-all ${color}`} style={{ width: `${pct}%` }} />
-      </div>
-      <p className="text-xs text-slate-500 leading-snug">{feedback}</p>
+    </main>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Speech timeline sidebar
+// ---------------------------------------------------------------------------
+
+function Timeline({
+  currentIdx,
+  slots,
+  completedSpeeches,
+  userSide,
+  userSpeaker,
+}: {
+  currentIdx: number;
+  slots: SpeechSlot[];
+  completedSpeeches: CompletedSpeech[];
+  userSide: 'pro' | 'con';
+  userSpeaker: 1 | 2;
+}) {
+  const doneIds = new Set(completedSpeeches.map((s) => s.slotId));
+  return (
+    <div className="flex flex-col gap-1 overflow-y-auto max-h-full pr-1">
+      {slots.map((slot, i) => {
+        const state: SlotState = doneIds.has(slot.id) ? 'done' : i === currentIdx ? 'active' : 'pending';
+        const isUser = slot.type === 'speech' && slot.side === userSide && slot.speaker === userSpeaker;
+        const isCrossfire = slot.type === 'crossfire';
+        return (
+          <div
+            key={slot.id}
+            className={`flex items-start gap-2 px-2 py-1.5 rounded-lg text-xs transition-all ${
+              state === 'active'   ? 'bg-blue-600/30 border border-blue-500/50' :
+              state === 'done'     ? 'opacity-50' :
+              'opacity-30'
+            }`}
+          >
+            <div className={`mt-0.5 w-2 h-2 rounded-full shrink-0 ${
+              state === 'done'   ? 'bg-emerald-500' :
+              state === 'active' ? 'bg-blue-400 animate-pulse' :
+              isCrossfire        ? 'bg-amber-500/50' :
+              'bg-slate-600'
+            }`} />
+            <div>
+              <div className={`font-medium leading-tight ${
+                isUser      ? 'text-blue-200' :
+                isCrossfire ? 'text-amber-200' :
+                'text-slate-300'
+              }`}>
+                {slot.label}
+              </div>
+              <div className="text-slate-500">{formatTime(slot.duration)}{isUser ? ' · you' : ''}</div>
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }
 
-function FallacyBadge({ name, explanation }: { name: string; explanation: string }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <button
-      onClick={() => setOpen(!open)}
-      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-700 text-[10px] font-semibold hover:bg-amber-200 transition-colors mt-1"
-    >
-      ⚠ {name}
-      {open && (
-        <span className="font-normal text-amber-600 ml-1">— {explanation}</span>
-      )}
-    </button>
-  );
-}
-
 // ---------------------------------------------------------------------------
-// Main page
+// Main debate screen
 // ---------------------------------------------------------------------------
 
-export default function Page() {
-  // ── Setup state
-  const [topic,       setTopic]       = useState(TOPICS[0]);
-  const [customTopic, setCustomTopic] = useState('');
-  const [userSide,    setUserSide]    = useState<'for' | 'against'>('for');
-  const [difficulty,  setDifficulty]  = useState<Difficulty>('intermediate');
-
-  // ── App state
-  const [phase,           setPhase]           = useState<Phase>('setup');
+function DebateScreen({
+  topic,
+  side,
+  speaker,
+  onFinish,
+}: {
+  topic: string;
+  side: 'pro' | 'con';
+  speaker: 1 | 2;
+  onFinish: (speeches: CompletedSpeech[]) => void;
+}) {
+  const [currentIdx,      setCurrentIdx]      = useState(0);
+  const [slotPhase,       setSlotPhase]       = useState<'intro' | 'running' | 'done'>('intro');
   const [turnState,       setTurnState]       = useState<TurnState>('idle');
-  const [messages,        setMessages]        = useState<Message[]>([]);
-  const [partialText,     setPartialText]     = useState('');
-  const [streamingAiText, setStreamingAiText] = useState('');
-  const [scores,          setScores]          = useState<ScoreResult | null>(null);
+  const [timeLeft,        setTimeLeft]        = useState(SEQUENCE[0].duration);
+  const [completedSpeeches, setCompletedSpeeches] = useState<CompletedSpeech[]>([]);
+  const [streamingText,   setStreamingText]   = useState('');
+  const [partialSTT,      setPartialSTT]      = useState('');
+  const [crossfireMsgs,   setCrossfireMsgs]   = useState<CrossfireMessage[]>([]);
   const [errorMsg,        setErrorMsg]        = useState('');
-  const [elapsedSeconds,  setElapsedSeconds]  = useState(0);
-  const [turnCount,       setTurnCount]       = useState(0);
+  const [userTranscript,  setUserTranscript]  = useState(''); // accumulates user speech
 
-  // ── Stable refs
-  const timerRef          = useRef<ReturnType<typeof setInterval> | null>(null);
-  const activeTopicRef    = useRef('');
-  const sttWsRef          = useRef<WebSocket | null>(null);
-  const audioCtxRef       = useRef<AudioContext | null>(null);
-  const streamRef         = useRef<MediaStream | null>(null);
-  const sessionActiveRef  = useRef(false);   // STT session open
-  const suppressAudioRef  = useRef(false);   // true while AI is speaking
-  const historyRef        = useRef<{ role: 'user' | 'assistant'; content: string }[]>([]);
-  const userStatementsRef = useRef<string[]>([]);
-  const systemPromptRef   = useRef('');
-  const msgIdRef          = useRef(0);
-  const transcriptRef     = useRef<HTMLDivElement>(null);
+  const timerRef         = useRef<ReturnType<typeof setInterval> | null>(null);
+  const sttWsRef         = useRef<WebSocket | null>(null);
+  const audioCtxRef      = useRef<AudioContext | null>(null);
+  const streamRef        = useRef<MediaStream | null>(null);
+  const sessionActiveRef = useRef(false);
+  const suppressAudioRef = useRef(false);
+  const completedRef     = useRef<CompletedSpeech[]>([]);
+  const crossfireHistory = useRef<{ role: 'user' | 'assistant'; content: string }[]>([]);
+  const userSpeechBuffer = useRef('');
 
-  // Auto-scroll
-  useEffect(() => {
-    transcriptRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, streamingAiText]);
+  const currentSlot = SEQUENCE[currentIdx];
+  const isUserSlot  = currentSlot.type === 'speech' && currentSlot.side === side && currentSlot.speaker === speaker;
+  const isAISlot    = currentSlot.type === 'speech' && !isUserSlot;
+  const isCrossfire = currentSlot.type === 'crossfire';
 
-  // ---------------------------------------------------------------------------
-  // Fallacy detection — fire-and-forget, updates the message after it resolves
-  // ---------------------------------------------------------------------------
-  const checkFallacy = useCallback(async (msgId: number, statement: string) => {
-    try {
-      const res = await fetch('/api/fallacy', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          statement,
-          priorStatements: userStatementsRef.current.slice(0, -1), // exclude current
-        }),
-      });
-      const data = (await res.json()) as { fallacy: string | null; explanation: string | null };
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.id === msgId
-            ? { ...m, fallacyLoading: false, fallacy: data.fallacy ? { name: data.fallacy, explanation: data.explanation ?? '' } : null }
-            : m,
-        ),
-      );
-    } catch {
-      setMessages((prev) =>
-        prev.map((m) => (m.id === msgId ? { ...m, fallacyLoading: false } : m)),
-      );
-    }
+  // Build prior context string for AI speeches
+  const buildPriorContext = useCallback(() => {
+    return completedRef.current
+      .map((s) => `[${s.label}]\n${s.text}`)
+      .join('\n\n---\n\n');
   }, []);
 
-  // ---------------------------------------------------------------------------
-  // AI turn: call Bedrock, stream response, speak it, then re-enable mic
-  // ---------------------------------------------------------------------------
-  const handleUserTurn = useCallback(
-    async (userText: string) => {
-      if (!userText.trim()) return;
-
-      const userMsgId = msgIdRef.current++;
-      setMessages((prev) => [
-        ...prev,
-        { id: userMsgId, role: 'user', text: userText, fallacyLoading: true },
-      ]);
-      setTurnCount((n) => n + 1);
-      userStatementsRef.current.push(userText);
-      historyRef.current.push({ role: 'user', content: userText });
-
-      // Kick off fallacy check in parallel — non-blocking
-      checkFallacy(userMsgId, userText);
-
-      setTurnState('processing');
-      suppressAudioRef.current = true;
-
-      try {
-        // Stream Claude's response
-        const res = await fetch('/api/debate', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            messages: historyRef.current,
-            system:   systemPromptRef.current,
-          }),
-        });
-
-        const reader  = res.body!.getReader();
-        const decoder = new TextDecoder();
-        let fullText  = '';
-
-        setTurnState('speaking');
-        setStreamingAiText('');
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          fullText += decoder.decode(value, { stream: true });
-          setStreamingAiText(fullText);
+  // Start/stop timer
+  const startTimer = useCallback((duration: number) => {
+    setTimeLeft(duration);
+    timerRef.current = setInterval(() => {
+      setTimeLeft((prev) => {
+        if (prev <= 1) {
+          clearInterval(timerRef.current!);
+          return 0;
         }
-
-        // Commit AI message
-        const aiMsgId = msgIdRef.current++;
-        setMessages((prev) => [...prev, { id: aiMsgId, role: 'ai', text: fullText }]);
-        setStreamingAiText('');
-        historyRef.current.push({ role: 'assistant', content: fullText });
-
-        // Speak via browser TTS, then re-enable mic
-        speak(fullText, () => {
-          suppressAudioRef.current = false;
-          setTurnState('listening');
-        });
-      } catch (err) {
-        console.error('Debate call failed:', err);
-        setErrorMsg('Failed to get AI response. Check AWS Bedrock credentials.');
-        suppressAudioRef.current = false;
-        setTurnState('listening');
-      }
-    },
-    [checkFallacy],
-  );
-
-  // ---------------------------------------------------------------------------
-  // Start debate
-  // ---------------------------------------------------------------------------
-  const activeTopic = customTopic.trim() || topic;
-
-  const startDebate = useCallback(async () => {
-    const resolvedTopic = customTopic.trim() || topic;
-    activeTopicRef.current = resolvedTopic;
-    setErrorMsg('');
-    setMessages([]);
-    setPartialText('');
-    setStreamingAiText('');
-    setScores(null);
-    setElapsedSeconds(0);
-    setTurnCount(0);
-    historyRef.current        = [];
-    userStatementsRef.current = [];
-    systemPromptRef.current   = buildSystemPrompt(resolvedTopic, userSide, difficulty);
-    msgIdRef.current          = 0;
-
-    timerRef.current = setInterval(() => setElapsedSeconds((s) => s + 1), 1000);
-
-    setPhase('debate');
-    setTurnState('idle');
-
-    try {
-      // Mint STT token (no Bearer prefix for streaming STT)
-      const tokenRes = await fetch('/api/aai-token');
-      if (!tokenRes.ok) throw new Error('Failed to get AssemblyAI token');
-      const { token } = (await tokenRes.json()) as { token: string };
-
-      // AudioContext at 16 kHz (STT target)
-      const audioCtx = new AudioContext({ sampleRate: 16000 });
-      audioCtxRef.current = audioCtx;
-      await audioCtx.resume();
-      await audioCtx.audioWorklet.addModule('/worklet.js');
-
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true },
+        return prev - 1;
       });
-      streamRef.current = stream;
+    }, 1000);
+  }, []);
 
-      const source     = audioCtx.createMediaStreamSource(stream);
-      const worklet    = new AudioWorkletNode(audioCtx, 'pcm-processor', {
-        processorOptions: { targetSampleRate: 16000 },
-      });
-      source.connect(worklet);
-
-      // AssemblyAI Streaming STT WebSocket
-      // Sends raw binary PCM16 frames; receives JSON Turn events
-      const ws = new WebSocket(
-        `wss://streaming.assemblyai.com/v3/ws?sample_rate=16000&speech_model=u3-rt-pro&token=${token}`,
-      );
-      sttWsRef.current = ws;
-
-      ws.onopen = () => {
-        sessionActiveRef.current = true;
-        setTurnState('listening');
-      };
-
-      ws.onmessage = (ev) => {
-        try {
-          const msg = JSON.parse(ev.data as string) as {
-            type: string;
-            transcript?: string;
-            end_of_turn?: boolean;
-          };
-
-          if (msg.type === 'Turn') {
-            if (msg.end_of_turn) {
-              // Finalized — trigger AI response
-              setPartialText('');
-              if (msg.transcript?.trim()) handleUserTurn(msg.transcript);
-            } else {
-              // Partial — show live
-              setPartialText(msg.transcript ?? '');
-            }
-          }
-        } catch { /* ignore malformed frames */ }
-      };
-
-      ws.onclose = () => {
-        sessionActiveRef.current = false;
-      };
-
-      ws.onerror = () => {
-        setErrorMsg('STT WebSocket error. Check ASSEMBLYAI_API_KEY.');
-      };
-
-      // Forward mic audio as raw binary (NOT base64 — streaming STT takes binary frames)
-      worklet.port.onmessage = (e: MessageEvent<ArrayBuffer>) => {
-        if (!sessionActiveRef.current) return;
-        if (suppressAudioRef.current) return; // don't send while AI is speaking
-        if (ws.readyState === WebSocket.OPEN) ws.send(e.data);
-      };
-
-      // Opening message from AI coach
-      setTurnState('speaking');
-      suppressAudioRef.current = true;
-      const openingMsg =
-        `Welcome to the debate. The topic is: "${resolvedTopic}". You will argue ${userSide} this proposition. I will argue ${userSide === 'for' ? 'against' : 'for'} it. Make your opening statement.`;
-      const aiOpeningId = msgIdRef.current++;
-      setMessages([{ id: aiOpeningId, role: 'ai', text: openingMsg }]);
-      speak(openingMsg, () => {
-        suppressAudioRef.current = false;
-        setTurnState('listening');
-      });
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
-      setPhase('setup');
-    }
-  }, [topic, customTopic, userSide, difficulty, handleUserTurn]);
-
-  // ---------------------------------------------------------------------------
-  // End debate
-  // ---------------------------------------------------------------------------
-  const endDebate = useCallback(async () => {
+  const stopTimer = useCallback(() => {
     if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
-    window.speechSynthesis?.cancel();
-    suppressAudioRef.current  = false;
-    sessionActiveRef.current  = false;
+  }, []);
 
+  // STT setup
+  const startSTT = useCallback(async (onFinal: (text: string) => void, onPartial: (t: string) => void) => {
+    const tokenRes = await fetch('/api/aai-token');
+    if (!tokenRes.ok) throw new Error('Failed to get AssemblyAI token');
+    const { token } = await tokenRes.json() as { token: string };
+
+    const audioCtx = new AudioContext({ sampleRate: 16000 });
+    audioCtxRef.current = audioCtx;
+    await audioCtx.resume();
+    await audioCtx.audioWorklet.addModule('/worklet.js');
+
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    streamRef.current = stream;
+
+    const source  = audioCtx.createMediaStreamSource(stream);
+    const worklet = new AudioWorkletNode(audioCtx, 'pcm-processor', { processorOptions: { targetSampleRate: 16000 } });
+    source.connect(worklet);
+
+    const ws = new WebSocket(
+      `wss://streaming.assemblyai.com/v3/ws?sample_rate=16000&speech_model=u3-rt-pro&token=${token}`,
+    );
+    sttWsRef.current = ws;
+
+    ws.onopen = () => { sessionActiveRef.current = true; };
+    ws.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data as string) as { type: string; transcript?: string; end_of_turn?: boolean };
+        if (msg.type === 'Turn') {
+          if (msg.end_of_turn) {
+            onPartial('');
+            if (msg.transcript?.trim()) onFinal(msg.transcript);
+          } else {
+            onPartial(msg.transcript ?? '');
+          }
+        }
+      } catch { /* ignore */ }
+    };
+    ws.onerror = () => setErrorMsg('STT WebSocket error');
+    ws.onclose = () => { sessionActiveRef.current = false; };
+
+    worklet.port.onmessage = (e: MessageEvent<ArrayBuffer>) => {
+      if (!sessionActiveRef.current || suppressAudioRef.current) return;
+      if (ws.readyState === WebSocket.OPEN) ws.send(e.data);
+    };
+  }, []);
+
+  const stopSTT = useCallback(() => {
+    sessionActiveRef.current = false;
     if (sttWsRef.current?.readyState === WebSocket.OPEN) {
       sttWsRef.current.send(JSON.stringify({ type: 'Terminate' }));
       sttWsRef.current.close();
     }
     sttWsRef.current = null;
-
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
     audioCtxRef.current?.close().catch(() => {});
     audioCtxRef.current = null;
+  }, []);
 
-    setPhase('scoring');
+  // Save a completed speech and move to next slot
+  const saveAndAdvance = useCallback((slotId: SpeechId, label: string, text: string, byUser: boolean) => {
+    const entry: CompletedSpeech = { slotId, label, text, byUser };
+    completedRef.current = [...completedRef.current, entry];
+    setCompletedSpeeches([...completedRef.current]);
+    setStreamingText('');
+    setPartialSTT('');
+    setUserTranscript('');
+    userSpeechBuffer.current = '';
+    crossfireHistory.current = [];
+
+    const next = currentIdx + 1;
+    if (next >= SEQUENCE.length) {
+      stopSTT();
+      onFinish(completedRef.current);
+    } else {
+      setCurrentIdx(next);
+      setSlotPhase('intro');
+      setTurnState('idle');
+      setCrossfireMsgs([]);
+    }
+  }, [currentIdx, onFinish, stopSTT]);
+
+  // ---------- AI speech slot ----------
+  const runAISpeech = useCallback(async (slot: SpeechSlot) => {
+    setTurnState('ai-generating');
+    setStreamingText('');
+    try {
+      const fullText = await streamAISpeech(slot.id, topic, buildPriorContext(), (t) => setStreamingText(t));
+      setStreamingText('');
+      setTurnState('speaking');
+      suppressAudioRef.current = true;
+      speak(fullText, () => {
+        suppressAudioRef.current = false;
+        setTurnState('idle');
+        saveAndAdvance(slot.id, slot.label, fullText, false);
+      });
+    } catch (err) {
+      setErrorMsg(String(err));
+    }
+  }, [topic, buildPriorContext, saveAndAdvance]);
+
+  // ---------- User speech slot ----------
+  const runUserSpeech = useCallback(async (slot: SpeechSlot) => {
+    userSpeechBuffer.current = '';
+    setUserTranscript('');
+    setTurnState('listening');
+    startTimer(slot.duration);
+
+    await startSTT(
+      (finalText) => {
+        // accumulate final utterances
+        userSpeechBuffer.current = userSpeechBuffer.current
+          ? userSpeechBuffer.current + ' ' + finalText
+          : finalText;
+        setUserTranscript(userSpeechBuffer.current);
+        setPartialSTT('');
+      },
+      (partial) => setPartialSTT(partial),
+    );
+  }, [startTimer, startSTT]);
+
+  // User clicks "Done Speaking"
+  const finishUserSpeech = useCallback(() => {
+    stopTimer();
+    stopSTT();
     setTurnState('idle');
+    const text = userSpeechBuffer.current.trim() || '[No speech recorded]';
+    saveAndAdvance(currentSlot.id, currentSlot.label, text, true);
+  }, [stopTimer, stopSTT, currentSlot, saveAndAdvance]);
+
+  // ---------- Crossfire ----------
+  const runCrossfireTurn = useCallback(async (userText: string) => {
+    if (!userText.trim()) return;
+    suppressAudioRef.current = true;
+    setCrossfireMsgs((prev) => [...prev, { role: 'user', text: userText }]);
+    crossfireHistory.current.push({ role: 'user', content: userText });
+    setTurnState('processing');
+
+    const priorSpeeches = buildPriorContext();
+    const crossfireSide = currentSlot.id === 'crossfire-1'
+      ? (side === 'pro' ? 'con' : 'pro') + ' 1st speaker'
+      : currentSlot.id === 'crossfire-2'
+      ? (side === 'pro' ? 'con' : 'pro') + ' 2nd speaker'
+      : 'the opposing team';
+
+    const systemPrompt =
+      `You are ${crossfireSide} in a Public Forum debate on: "${topic}".\n` +
+      `Prior speeches for context:\n${priorSpeeches}\n\n` +
+      `You are in crossfire. Answer questions directly and ask follow-ups when appropriate.\n` +
+      `Keep responses to 1-3 sentences. Speak naturally.`;
 
     try {
-      const res = await fetch('/api/score', {
+      const res = await fetch('/api/debate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          transcript: transcriptText(messages),
-          topic: activeTopicRef.current,
-          userSide: userSide === 'for' ? `FOR: "${activeTopicRef.current}"` : `AGAINST: "${activeTopicRef.current}"`,
-        }),
+        body: JSON.stringify({ messages: crossfireHistory.current, system: systemPrompt }),
       });
-      const data = (await res.json()) as ScoreResult;
-      setScores(data);
-      setPhase('results');
-    } catch {
-      setErrorMsg('Scoring failed. Check AWS credentials.');
-      setPhase('results');
+      const reader  = res.body!.getReader();
+      const decoder = new TextDecoder();
+      let full = '';
+      setTurnState('speaking');
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        full += decoder.decode(value, { stream: true });
+        setStreamingText(full);
+      }
+      setStreamingText('');
+      setCrossfireMsgs((prev) => [...prev, { role: 'ai', text: full }]);
+      crossfireHistory.current.push({ role: 'assistant', content: full });
+
+      speak(full, () => {
+        suppressAudioRef.current = false;
+        setTurnState('listening');
+      });
+    } catch (err) {
+      setErrorMsg(String(err));
+      suppressAudioRef.current = false;
+      setTurnState('listening');
     }
-  }, [messages, topic, userSide]);
+  }, [topic, side, buildPriorContext, currentSlot.id]);
 
-  // ---------------------------------------------------------------------------
-  // Render helpers
-  // ---------------------------------------------------------------------------
+  const startCrossfire = useCallback(async (slot: SpeechSlot) => {
+    setTurnState('listening');
+    startTimer(slot.duration);
+    crossfireHistory.current = [];
+    setCrossfireMsgs([]);
 
-  const statusConfig: Record<TurnState, { label: string; color: string; pulse: boolean }> = {
-    idle:       { label: 'Getting ready…', color: 'bg-slate-400',   pulse: false },
-    listening:  { label: 'Listening',       color: 'bg-emerald-500', pulse: true  },
-    processing: { label: 'Thinking',        color: 'bg-violet-500',  pulse: true  },
-    speaking:   { label: 'AI Speaking',     color: 'bg-blue-500',    pulse: true  },
-  };
-  const statusInfo = statusConfig[turnState];
-
-  // ---------------------------------------------------------------------------
-  // SETUP SCREEN
-  // ---------------------------------------------------------------------------
-  if (phase === 'setup') {
-    return (
-      <main className="min-h-screen bg-gradient-to-br from-violet-50 via-white to-slate-100 flex flex-col font-sans">
-        <header className="bg-white/80 backdrop-blur border-b border-violet-100 px-6 py-4">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-violet-600 flex items-center justify-center text-white text-lg shadow-sm">⚔️</div>
-            <div>
-              <h1 className="font-bold text-slate-900">Debate Coach</h1>
-              <p className="text-violet-400 text-xs">AssemblyAI STT · Claude on Bedrock</p>
-            </div>
-          </div>
-        </header>
-
-        <div className="flex-1 max-w-3xl w-full mx-auto px-4 py-10 flex flex-col gap-8">
-          {/* Topic */}
-          <section>
-            <h2 className="font-semibold text-slate-800 mb-3">Choose a topic</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {TOPICS.map((t) => (
-                <button
-                  key={t}
-                  onClick={() => { setTopic(t); setCustomTopic(''); }}
-                  className={`text-left px-4 py-3 rounded-xl border-2 text-sm transition-all ${
-                    topic === t && !customTopic
-                      ? 'border-violet-500 bg-violet-50 font-semibold text-violet-800'
-                      : 'border-slate-200 bg-white text-slate-700 hover:border-violet-300 hover:bg-violet-50/50'
-                  }`}
-                >
-                  {t}
-                </button>
-              ))}
-            </div>
-            <div className="mt-3">
-              <input
-                type="text"
-                value={customTopic}
-                onChange={(e) => setCustomTopic(e.target.value)}
-                placeholder="Or type your own topic…"
-                className={`w-full px-4 py-3 rounded-xl border-2 text-sm transition-all outline-none ${
-                  customTopic
-                    ? 'border-violet-500 bg-violet-50 text-violet-800'
-                    : 'border-slate-200 bg-white text-slate-700 focus:border-violet-300'
-                }`}
-              />
-            </div>
-          </section>
-
-          {/* Side */}
-          <section>
-            <h2 className="font-semibold text-slate-800 mb-3">Your side</h2>
-            <div className="flex gap-3">
-              {(['for', 'against'] as const).map((s) => (
-                <button
-                  key={s}
-                  onClick={() => setUserSide(s)}
-                  className={`flex-1 py-3 rounded-xl border-2 font-semibold text-sm capitalize transition-all ${
-                    userSide === s
-                      ? s === 'for'
-                        ? 'border-emerald-500 bg-emerald-50 text-emerald-700'
-                        : 'border-rose-500 bg-rose-50 text-rose-700'
-                      : 'border-slate-200 bg-white text-slate-600 hover:border-violet-300'
-                  }`}
-                >
-                  {s === 'for' ? '👍 For' : '👎 Against'}
-                </button>
-              ))}
-            </div>
-            <p className="text-xs text-slate-400 mt-2">
-              You argue <strong>{userSide}</strong> the proposition. AI argues <strong>{userSide === 'for' ? 'against' : 'for'}</strong> it.
-            </p>
-          </section>
-
-          {/* Difficulty */}
-          <section>
-            <h2 className="font-semibold text-slate-800 mb-3">Difficulty</h2>
-            <div className="flex gap-3">
-              {(Object.keys(DIFFICULTY) as Difficulty[]).map((d) => (
-                <button
-                  key={d}
-                  onClick={() => setDifficulty(d)}
-                  className={`flex-1 py-3 px-2 rounded-xl border-2 text-sm transition-all ${
-                    difficulty === d
-                      ? 'border-violet-500 bg-violet-50 text-violet-800'
-                      : 'border-slate-200 bg-white text-slate-600 hover:border-violet-300'
-                  }`}
-                >
-                  <div className="font-semibold">{DIFFICULTY[d].label}</div>
-                  <div className="text-[10px] text-slate-400 mt-0.5 leading-tight hidden sm:block">
-                    {DIFFICULTY[d].description}
-                  </div>
-                </button>
-              ))}
-            </div>
-          </section>
-
-          {errorMsg && (
-            <p className="text-red-500 text-sm bg-red-50 border border-red-200 rounded-xl px-4 py-2">{errorMsg}</p>
-          )}
-
-          <button
-            onClick={startDebate}
-            className="w-full py-4 bg-violet-600 hover:bg-violet-500 active:scale-[0.99] text-white rounded-2xl font-semibold text-lg transition-all shadow-lg shadow-violet-200"
-          >
-            Start Debate ⚔️
-          </button>
-        </div>
-      </main>
+    await startSTT(
+      (finalText) => {
+        setPartialSTT('');
+        runCrossfireTurn(finalText);
+      },
+      (partial) => {
+        if (!suppressAudioRef.current) setPartialSTT(partial);
+      },
     );
-  }
+  }, [startTimer, startSTT, runCrossfireTurn]);
 
-  // ---------------------------------------------------------------------------
-  // SCORING SCREEN
-  // ---------------------------------------------------------------------------
-  if (phase === 'scoring') {
-    return (
-      <main className="min-h-screen bg-gradient-to-br from-violet-50 via-white to-slate-100 flex items-center justify-center font-sans">
-        <div className="text-center flex flex-col items-center gap-4">
-          <div className="w-14 h-14 rounded-full border-4 border-violet-200 border-t-violet-600 animate-spin" />
-          <p className="text-slate-600 font-medium">Generating your performance review…</p>
-          <p className="text-slate-400 text-sm">Claude is reading the full transcript</p>
-        </div>
-      </main>
-    );
-  }
+  const finishCrossfire = useCallback(() => {
+    stopTimer();
+    stopSTT();
+    setTurnState('idle');
+    const transcript = crossfireMsgs.map((m) => `${m.role === 'user' ? (side === 'pro' ? 'Pro' : 'Con') : (side === 'pro' ? 'Con' : 'Pro')}: ${m.text}`).join('\n');
+    saveAndAdvance(currentSlot.id, currentSlot.label, transcript || '[No crossfire recorded]', true);
+  }, [stopTimer, stopSTT, crossfireMsgs, side, saveAndAdvance, currentSlot]);
 
-  // ---------------------------------------------------------------------------
-  // RESULTS SCREEN
-  // ---------------------------------------------------------------------------
-  if (phase === 'results') {
-    return (
-      <main className="min-h-screen bg-gradient-to-br from-violet-50 via-white to-slate-100 font-sans">
-        <header className="bg-white/80 backdrop-blur border-b border-violet-100 px-6 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-violet-600 flex items-center justify-center text-white text-lg">⚔️</div>
-            <h1 className="font-bold text-slate-900">Debate Results</h1>
-          </div>
-          <button
-            onClick={() => { setPhase('setup'); setMessages([]); }}
-            className="px-4 py-2 bg-violet-600 hover:bg-violet-500 text-white rounded-xl text-sm font-semibold transition-all"
-          >
-            Debate Again
-          </button>
-        </header>
+  // Time up — auto-finish
+  useEffect(() => {
+    if (timeLeft === 0 && slotPhase === 'running') {
+      if (isUserSlot) finishUserSpeech();
+      else if (isCrossfire) finishCrossfire();
+    }
+  }, [timeLeft, slotPhase, isUserSlot, isCrossfire, finishUserSpeech, finishCrossfire]);
 
-        <div className="max-w-3xl mx-auto px-4 py-8 flex flex-col gap-6">
-          {/* Topic recap */}
-          <div className="bg-white rounded-2xl border border-violet-100 p-4 shadow-sm">
-            <p className="text-xs text-violet-500 font-semibold uppercase tracking-widest mb-1">Topic</p>
-            <p className="text-slate-800 font-medium">"{activeTopicRef.current || topic}"</p>
-            <p className="text-xs text-slate-400 mt-1">You argued <strong>{userSide}</strong> · {DIFFICULTY[difficulty].label} · {formatTime(elapsedSeconds)} · {turnCount} turn{turnCount !== 1 ? 's' : ''}</p>
-          </div>
+  // Kick off the current slot when entering 'running' phase
+  useEffect(() => {
+    if (slotPhase !== 'running') return;
+    if (isAISlot) runAISpeech(currentSlot);
+    else if (isUserSlot) runUserSpeech(currentSlot);
+    else if (isCrossfire) startCrossfire(currentSlot);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slotPhase, currentIdx]);
 
-          {scores ? (
-            <>
-              {/* Overall */}
-              <div className={`rounded-2xl p-5 text-white shadow-md ${
-                scores.overall.score >= 8 ? 'bg-emerald-500' :
-                scores.overall.score >= 6 ? 'bg-violet-600' :
-                scores.overall.score >= 4 ? 'bg-amber-500' : 'bg-rose-500'
-              }`}>
-                <div className="flex items-center justify-between mb-2">
-                  <span className="font-bold text-lg">Overall Score</span>
-                  <span className="text-3xl font-black">{scores.overall.score}<span className="text-base font-normal opacity-80">/10</span></span>
-                </div>
-                <p className="text-white/90 text-sm leading-relaxed">{scores.overall.summary}</p>
-              </div>
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      stopTimer();
+      stopSTT();
+      stopSpeaking();
+    };
+  }, [stopTimer, stopSTT]);
 
-              {/* Criteria grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <ScoreCard label="Argument Strength"   score={scores.argumentStrength.score}   feedback={scores.argumentStrength.feedback}   />
-                <ScoreCard label="Logical Consistency" score={scores.logicalConsistency.score} feedback={scores.logicalConsistency.feedback} />
-                <ScoreCard label="Use of Evidence"     score={scores.useOfEvidence.score}      feedback={scores.useOfEvidence.feedback}      />
-                <ScoreCard label="Rebuttal Quality"    score={scores.rebuttalQuality.score}    feedback={scores.rebuttalQuality.feedback}    />
-              </div>
-            </>
-          ) : (
-            <div className="bg-red-50 border border-red-200 rounded-2xl p-4 text-red-600 text-sm">{errorMsg || 'Scoring unavailable.'}</div>
-          )}
+  const progressPct = ((currentSlot.duration - timeLeft) / currentSlot.duration) * 100;
 
-          {/* Transcript recap */}
-          <section className="bg-white rounded-2xl border border-violet-100 shadow-sm overflow-hidden">
-            <div className="px-4 py-2.5 border-b border-violet-50">
-              <span className="text-xs font-semibold text-violet-500 uppercase tracking-widest">Full Transcript</span>
-            </div>
-            <div className="p-4 flex flex-col gap-2 max-h-64 overflow-y-auto">
-              {messages.map((m) => (
-                <div key={m.id} className={`flex gap-2 ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                  <div className={`max-w-[80%] px-3 py-2 rounded-xl text-xs leading-relaxed ${
-                    m.role === 'user' ? 'bg-violet-600 text-white' : 'bg-violet-50 text-slate-700 border border-violet-100'
-                  }`}>
-                    {m.text}
-                    {m.fallacy && <FallacyBadge name={m.fallacy.name} explanation={m.fallacy.explanation} />}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        </div>
-      </main>
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // DEBATE SCREEN
-  // ---------------------------------------------------------------------------
   return (
-    <main className="min-h-screen bg-gradient-to-br from-violet-50 via-white to-slate-100 flex flex-col font-sans">
+    <main className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 flex flex-col font-sans text-white">
       {/* Header */}
-      <header className="bg-white/80 backdrop-blur border-b border-violet-100 px-4 py-3 flex items-center gap-3 shrink-0">
-        <div className="w-8 h-8 rounded-xl bg-violet-600 flex items-center justify-center text-white text-base shrink-0">⚔️</div>
+      <header className="border-b border-white/10 px-4 py-3 flex items-center gap-3 shrink-0">
+        <div className="w-8 h-8 rounded-xl bg-blue-600 flex items-center justify-center text-base shrink-0">🏛️</div>
         <div className="flex-1 min-w-0">
-          <p className="text-xs text-violet-500 font-semibold uppercase tracking-widest">Debating</p>
-          <p className="text-sm font-semibold text-slate-800 truncate">"{activeTopicRef.current || topic}"</p>
+          <p className="text-xs text-blue-400 font-semibold uppercase tracking-widest">Round in progress</p>
+          <p className="text-sm font-semibold text-white truncate">{topic}</p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-semibold uppercase">
-            You: {userSide}
+          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${side === 'pro' ? 'bg-emerald-600/30 text-emerald-300' : 'bg-rose-600/30 text-rose-300'}`}>
+            You: {side} {speaker}
           </span>
-          <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-semibold uppercase">
-            AI: {userSide === 'for' ? 'against' : 'for'}
-          </span>
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-semibold tabular-nums">
-            ⏱ {formatTime(elapsedSeconds)}
-          </span>
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-semibold">
-            {turnCount} turn{turnCount !== 1 ? 's' : ''}
-          </span>
-          <button
-            onClick={endDebate}
-            className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 rounded-xl text-xs font-semibold transition-all"
-          >
-            End &amp; Score
-          </button>
         </div>
       </header>
 
-      {/* Status bar */}
-      <div className="bg-white border-b border-violet-50 px-4 py-2 flex items-center gap-2">
-        <div className={`w-2 h-2 rounded-full ${statusInfo.color} ${statusInfo.pulse ? 'animate-pulse' : ''}`} />
-        <span className="text-xs font-medium text-slate-600">{statusInfo.label}</span>
-        {errorMsg && <span className="text-xs text-red-500 ml-2">{errorMsg}</span>}
-      </div>
+      <div className="flex flex-1 overflow-hidden">
+        {/* Sidebar timeline */}
+        <aside className="w-44 shrink-0 border-r border-white/10 p-3 overflow-y-auto hidden sm:block">
+          <Timeline
+            currentIdx={currentIdx}
+            slots={SEQUENCE}
+            completedSpeeches={completedSpeeches}
+            userSide={side}
+            userSpeaker={speaker}
+          />
+        </aside>
 
-      {/* Transcript */}
-      <div className="flex-1 overflow-y-auto px-4 py-4 flex flex-col gap-3">
-        {messages.map((m) => (
-          <div key={m.id} className={`flex gap-2 items-end ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-            {m.role === 'ai' && (
-              <div className="w-7 h-7 rounded-full bg-violet-100 border border-violet-200 flex items-center justify-center text-sm shrink-0">🤖</div>
-            )}
-            <div className={`max-w-[78%] flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
-              <div className={`px-4 py-2.5 rounded-2xl text-sm leading-relaxed ${
-                m.role === 'user'
-                  ? 'bg-violet-600 text-white rounded-br-sm shadow-sm'
-                  : 'bg-white text-slate-800 border border-violet-100 rounded-bl-sm shadow-sm'
-              }`}>
-                {m.text}
+        {/* Main content */}
+        <div className="flex-1 flex flex-col overflow-hidden">
+
+          {/* Current slot header */}
+          <div className="border-b border-white/10 px-4 py-3 flex items-center gap-3">
+            <div>
+              <p className="font-bold text-white text-base">{currentSlot.label}</p>
+              <p className="text-xs text-slate-400">
+                {isUserSlot ? 'Your speech' : isAISlot ? 'AI speaking' : `Crossfire · ${currentSlot.crossfireSpeakers}`}
+              </p>
+            </div>
+            {slotPhase === 'running' && (
+              <div className="ml-auto text-right">
+                <div className={`text-2xl font-black tabular-nums ${timeLeft <= 30 ? 'text-rose-400' : 'text-white'}`}>
+                  {formatTime(timeLeft)}
+                </div>
               </div>
-              {/* Fallacy badge */}
-              {m.role === 'user' && m.fallacyLoading && (
-                <span className="text-[10px] text-slate-400 mt-1 animate-pulse">checking logic…</span>
-              )}
-              {m.role === 'user' && m.fallacy && (
-                <FallacyBadge name={m.fallacy.name} explanation={m.fallacy.explanation} />
-              )}
-            </div>
-            {m.role === 'user' && (
-              <div className="w-7 h-7 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-sm shrink-0">🧑</div>
             )}
           </div>
-        ))}
 
-        {/* Streaming AI response */}
-        {streamingAiText && (
-          <div className="flex gap-2 items-end justify-start">
-            <div className="w-7 h-7 rounded-full bg-violet-100 border border-violet-200 flex items-center justify-center text-sm shrink-0">🤖</div>
-            <div className="max-w-[78%] px-4 py-2.5 rounded-2xl rounded-bl-sm text-sm leading-relaxed bg-white text-slate-800 border border-violet-100 shadow-sm">
-              {streamingAiText}
-              <span className="inline-block w-1.5 h-3.5 bg-violet-400 ml-1 animate-pulse rounded-sm" />
+          {/* Timer bar */}
+          {slotPhase === 'running' && (
+            <div className="h-1 bg-white/10">
+              <div
+                className="h-1 bg-blue-500 transition-all"
+                style={{ width: `${100 - progressPct}%` }}
+              />
             </div>
+          )}
+
+          {/* Content area */}
+          <div className="flex-1 overflow-y-auto px-4 py-4">
+
+            {/* INTRO */}
+            {slotPhase === 'intro' && (
+              <div className="flex flex-col items-center justify-center h-full gap-6 text-center">
+                <div className={`w-16 h-16 rounded-2xl flex items-center justify-center text-3xl ${
+                  isUserSlot ? 'bg-blue-600/30' : isAISlot ? 'bg-violet-600/30' : 'bg-amber-600/30'
+                }`}>
+                  {isUserSlot ? '🎤' : isAISlot ? '🤖' : '⚡'}
+                </div>
+                <div>
+                  <h2 className="text-xl font-bold text-white">{currentSlot.label}</h2>
+                  <p className="text-slate-400 mt-1 text-sm">
+                    {isUserSlot
+                      ? `You have ${formatTime(currentSlot.duration)}. Click Start when ready.`
+                      : isAISlot
+                      ? `AI will generate and speak this ${formatTime(currentSlot.duration)} speech.`
+                      : `${formatTime(currentSlot.duration)} crossfire with ${currentSlot.crossfireSpeakers}. Speak to ask or answer.`}
+                  </p>
+                </div>
+                {errorMsg && (
+                  <p className="text-red-400 text-sm bg-red-900/30 border border-red-700/50 rounded-xl px-4 py-2">{errorMsg}</p>
+                )}
+                <button
+                  onClick={() => setSlotPhase('running')}
+                  className="px-8 py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-semibold transition-all"
+                >
+                  {isUserSlot ? 'Start Speaking' : isAISlot ? 'Generate Speech' : 'Start Crossfire'}
+                </button>
+              </div>
+            )}
+
+            {/* AI SPEECH */}
+            {slotPhase === 'running' && isAISlot && (
+              <div className="flex flex-col gap-3">
+                <div className="flex items-center gap-2 text-sm text-violet-300">
+                  <div className="w-2 h-2 rounded-full bg-violet-400 animate-pulse" />
+                  {turnState === 'ai-generating' ? 'Generating speech…' : 'Speaking…'}
+                </div>
+                {streamingText && (
+                  <div className="bg-white/5 border border-white/10 rounded-xl p-4 text-sm text-slate-300 leading-relaxed whitespace-pre-wrap">
+                    {streamingText}
+                    {turnState === 'ai-generating' && (
+                      <span className="inline-block w-1.5 h-3.5 bg-violet-400 ml-1 animate-pulse rounded-sm" />
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* USER SPEECH */}
+            {slotPhase === 'running' && isUserSlot && (
+              <div className="flex flex-col gap-4">
+                <div className="flex items-center gap-2 text-sm text-blue-300">
+                  <div className="w-2 h-2 rounded-full bg-blue-400 animate-pulse" />
+                  Mic is live — speak your speech
+                </div>
+                {userTranscript && (
+                  <div className="bg-blue-600/10 border border-blue-500/30 rounded-xl p-4 text-sm text-blue-100 leading-relaxed whitespace-pre-wrap">
+                    {userTranscript}
+                  </div>
+                )}
+                {partialSTT && (
+                  <div className="text-sm text-blue-400 italic px-1">{partialSTT}</div>
+                )}
+                {errorMsg && <p className="text-red-400 text-sm">{errorMsg}</p>}
+                <button
+                  onClick={finishUserSpeech}
+                  className="self-start px-6 py-2.5 bg-slate-700 hover:bg-slate-600 text-white rounded-xl text-sm font-semibold transition-all border border-white/10"
+                >
+                  Done Speaking
+                </button>
+              </div>
+            )}
+
+            {/* CROSSFIRE */}
+            {slotPhase === 'running' && isCrossfire && (
+              <div className="flex flex-col gap-3">
+                <div className="flex items-center gap-2 text-sm text-amber-300">
+                  <div className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+                  {turnState === 'listening' ? 'Your turn — speak a question or answer' : turnState === 'speaking' ? 'Opponent responding…' : 'Processing…'}
+                </div>
+
+                <div className="flex flex-col gap-2">
+                  {crossfireMsgs.map((m, i) => (
+                    <div key={i} className={`flex gap-2 ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                      <div className={`max-w-[80%] px-3 py-2 rounded-xl text-sm leading-relaxed ${
+                        m.role === 'user'
+                          ? 'bg-blue-600/40 text-blue-100'
+                          : 'bg-white/10 text-slate-200 border border-white/10'
+                      }`}>
+                        {m.text}
+                      </div>
+                    </div>
+                  ))}
+                  {streamingText && turnState === 'speaking' && (
+                    <div className="flex justify-start">
+                      <div className="max-w-[80%] px-3 py-2 rounded-xl text-sm bg-white/10 text-slate-200 border border-white/10">
+                        {streamingText}
+                        <span className="inline-block w-1 h-3 bg-slate-400 ml-0.5 animate-pulse rounded-sm" />
+                      </div>
+                    </div>
+                  )}
+                  {partialSTT && (
+                    <div className="flex justify-end">
+                      <div className="max-w-[80%] px-3 py-2 rounded-xl text-sm bg-blue-600/20 text-blue-300 italic border border-blue-500/20">
+                        {partialSTT}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  onClick={finishCrossfire}
+                  className="self-start mt-2 px-6 py-2.5 bg-slate-700 hover:bg-slate-600 text-white rounded-xl text-sm font-semibold transition-all border border-white/10"
+                >
+                  End Crossfire
+                </button>
+              </div>
+            )}
           </div>
-        )}
-
-        {/* Live partial STT */}
-        {partialText && !streamingAiText && (
-          <div className="flex gap-2 items-end justify-end">
-            <div className="max-w-[78%] px-4 py-2.5 rounded-2xl rounded-br-sm text-sm bg-violet-100 text-violet-600 border border-violet-200 italic">
-              {partialText}
-            </div>
-            <div className="w-7 h-7 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-sm shrink-0">🧑</div>
-          </div>
-        )}
-
-        <div ref={transcriptRef} />
-      </div>
-
-      {/* Bottom hint */}
-      <div className="bg-white/80 border-t border-violet-100 px-4 py-2 text-center">
-        <p className="text-xs text-slate-400">
-          {turnState === 'listening' && 'Speak now — your mic is live'}
-          {turnState === 'processing' && 'Claude is thinking…'}
-          {turnState === 'speaking' && 'AI is responding — your mic is paused'}
-          {turnState === 'idle' && 'Starting up…'}
-        </p>
+        </div>
       </div>
     </main>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Results screen
+// ---------------------------------------------------------------------------
+
+function ResultsScreen({
+  result,
+  userSide,
+  userSpeaker,
+  topic,
+  speeches,
+  onRestart,
+}: {
+  result: PFJudgeResult | null;
+  userSide: 'pro' | 'con';
+  userSpeaker: 1 | 2;
+  topic: string;
+  speeches: CompletedSpeech[];
+  onRestart: () => void;
+}) {
+  const userWon = result?.winner === userSide;
+  const userPoints = userSide === 'pro'
+    ? (userSpeaker === 1 ? result?.pro1 : result?.pro2)
+    : (userSpeaker === 1 ? result?.con1 : result?.con2);
+
+  return (
+    <main className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 font-sans text-white">
+      <header className="border-b border-white/10 px-6 py-4 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center text-lg">🏛️</div>
+          <h1 className="font-bold text-white">Judge's Decision</h1>
+        </div>
+        <button
+          onClick={onRestart}
+          className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-sm font-semibold transition-all"
+        >
+          New Round
+        </button>
+      </header>
+
+      <div className="max-w-3xl mx-auto px-4 py-8 flex flex-col gap-6">
+        {/* Topic */}
+        <div className="bg-white/5 rounded-xl border border-white/10 p-4">
+          <p className="text-xs text-blue-400 font-semibold uppercase tracking-widest mb-1">Resolution</p>
+          <p className="text-slate-200 text-sm">{topic}</p>
+          <p className="text-xs text-slate-500 mt-1">You: {userSide.toUpperCase()} {userSpeaker === 1 ? '1st' : '2nd'} speaker</p>
+        </div>
+
+        {result ? (
+          <>
+            {/* Win/Loss */}
+            <div className={`rounded-2xl p-6 text-center shadow-lg ${userWon ? 'bg-emerald-600/30 border border-emerald-500/50' : 'bg-rose-600/30 border border-rose-500/50'}`}>
+              <div className="text-5xl mb-2">{userWon ? '🏆' : '📋'}</div>
+              <div className={`text-2xl font-black mb-1 ${userWon ? 'text-emerald-300' : 'text-rose-300'}`}>
+                {userWon ? 'You Win!' : result.winner.toUpperCase() + ' Wins'}
+              </div>
+              <p className="text-slate-300 text-sm leading-relaxed mt-2">{result.rfd}</p>
+            </div>
+
+            {/* Voting issues */}
+            <div className="bg-white/5 rounded-xl border border-white/10 p-4">
+              <p className="text-xs text-slate-400 uppercase tracking-wider font-semibold mb-2">Key Voting Issues</p>
+              <p className="text-slate-200 text-sm leading-relaxed">{result.votingIssues}</p>
+            </div>
+
+            {/* Speaker points */}
+            <div>
+              <p className="text-xs text-slate-400 uppercase tracking-wider font-semibold mb-3">Speaker Points (out of 30)</p>
+              <div className="grid grid-cols-2 gap-3">
+                {(
+                  [
+                    { label: 'Pro 1st', data: result.pro1, isUser: userSide === 'pro' && userSpeaker === 1 },
+                    { label: 'Pro 2nd', data: result.pro2, isUser: userSide === 'pro' && userSpeaker === 2 },
+                    { label: 'Con 1st', data: result.con1, isUser: userSide === 'con' && userSpeaker === 1 },
+                    { label: 'Con 2nd', data: result.con2, isUser: userSide === 'con' && userSpeaker === 2 },
+                  ] as const
+                ).map(({ label, data, isUser }) => (
+                  <div key={label} className={`rounded-xl border p-4 ${isUser ? 'border-blue-500/50 bg-blue-600/10' : 'border-white/10 bg-white/5'}`}>
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-xs font-semibold text-slate-400">{label}{isUser ? ' (you)' : ''}</span>
+                      <span className="text-xl font-black text-white">{data.points}<span className="text-sm font-normal text-slate-500">/30</span></span>
+                    </div>
+                    <div className="h-1 bg-white/10 rounded-full mb-2">
+                      <div
+                        className="h-1 rounded-full bg-blue-500"
+                        style={{ width: `${((data.points - 20) / 10) * 100}%` }}
+                      />
+                    </div>
+                    <p className="text-xs text-slate-400 leading-snug">{data.feedback}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Transcript */}
+            <div className="bg-white/5 rounded-xl border border-white/10 overflow-hidden">
+              <div className="px-4 py-2 border-b border-white/10">
+                <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Round Transcript</span>
+              </div>
+              <div className="p-4 flex flex-col gap-3 max-h-72 overflow-y-auto">
+                {speeches.map((s) => (
+                  <div key={s.slotId}>
+                    <p className={`text-xs font-semibold uppercase tracking-wider mb-1 ${s.byUser ? 'text-blue-400' : 'text-slate-500'}`}>
+                      {s.label}{s.byUser ? ' (you)' : ''}
+                    </p>
+                    <p className="text-xs text-slate-300 leading-relaxed whitespace-pre-wrap">{s.text}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="bg-rose-900/30 border border-rose-700/50 rounded-xl p-4 text-rose-300 text-sm">
+            Failed to get judge's decision.
+          </div>
+        )}
+      </div>
+    </main>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Root
+// ---------------------------------------------------------------------------
+
+export default function Page() {
+  const [phase,    setPhase]    = useState<Phase>('setup');
+  const [topic,    setTopic]    = useState('');
+  const [side,     setSide]     = useState<'pro' | 'con'>('pro');
+  const [speaker,  setSpeaker]  = useState<1 | 2>(1);
+  const [speeches, setSpeeches] = useState<CompletedSpeech[]>([]);
+  const [result,   setResult]   = useState<PFJudgeResult | null>(null);
+
+  const handleStart = useCallback(({ topic: t, side: s, speaker: sp }: { topic: string; side: 'pro' | 'con'; speaker: 1 | 2 }) => {
+    setTopic(t);
+    setSide(s);
+    setSpeaker(sp);
+    setSpeeches([]);
+    setResult(null);
+    setPhase('debate');
+  }, []);
+
+  const handleFinish = useCallback(async (completedSpeeches: CompletedSpeech[]) => {
+    setSpeeches(completedSpeeches);
+    setPhase('judging');
+
+    const transcript = completedSpeeches
+      .map((s) => `[${s.label}${s.byUser ? ' — USER' : ' — AI'}]\n${s.text}`)
+      .join('\n\n---\n\n');
+
+    try {
+      const res  = await fetch('/api/pf-judge', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ topic, transcript }),
+      });
+      const data = await res.json() as PFJudgeResult;
+      setResult(data);
+    } catch {
+      setResult(null);
+    }
+    setPhase('results');
+  }, [topic]);
+
+  if (phase === 'setup') {
+    return <SetupScreen onStart={handleStart} />;
+  }
+
+  if (phase === 'debate') {
+    return (
+      <DebateScreen
+        topic={topic}
+        side={side}
+        speaker={speaker}
+        onFinish={handleFinish}
+      />
+    );
+  }
+
+  if (phase === 'judging') {
+    return (
+      <main className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 flex items-center justify-center font-sans text-white">
+        <div className="text-center flex flex-col items-center gap-4">
+          <div className="w-14 h-14 rounded-full border-4 border-blue-800 border-t-blue-400 animate-spin" />
+          <p className="text-slate-300 font-medium">Judge is reviewing the round…</p>
+          <p className="text-slate-500 text-sm">Reading all speeches and crossfire</p>
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <ResultsScreen
+      result={result}
+      userSide={side}
+      userSpeaker={speaker}
+      topic={topic}
+      speeches={speeches}
+      onRestart={() => setPhase('setup')}
+    />
   );
 }
