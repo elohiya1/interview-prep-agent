@@ -10,4 +10,54 @@ html,
 body {
   margin: 0;
   padding: 0;
+  font-family: 'Times New Roman', Times, serif;
+  background-color: #F4EFE4;
+  background-image: url('/newspaper-bg.svg');
+  background-size: 700px 900px;
+  background-repeat: repeat;
+  color: #1C1008;
 }
+
+:root {
+  --ink:       #1C1008;
+  --paper:     #F4EFE4;
+  --paper-dark:#EDE6D6;
+  --red:       #8B0000;
+  --red-light: #A50000;
+  --gold:      #B8860B;
+  --gold-light:#C9A227;
+  --rule:      #2C1810;
+  --muted:     #5C4A2A;
+}
+
+/* Ornamental rule */
+.rule-gold {
+  border: none;
+  border-top: 1px solid var(--gold);
+  margin: 0;
+}
+
+.rule-double {
+  border: none;
+  height: 4px;
+  background: linear-gradient(
+    to bottom,
+    var(--rule) 0px, var(--rule) 1px,
+    transparent 1px, transparent 2px,
+    var(--rule) 2px, var(--rule) 3px
+  );
+}
+
+/* Pulse animation kept for status dots */
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+.pulse { animation: pulse 1.5s ease-in-out infinite; }
+
+/* Blinking cursor for streaming text */
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+.blink { animation: blink 1s step-end infinite; }

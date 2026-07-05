@@ -39,7 +39,7 @@ interface SpeechSlot {
   type: 'speech' | 'crossfire';
   side?: 'pro' | 'con';
   speaker?: 1 | 2;
-  duration: number; // seconds
+  duration: number;
   crossfireSpeakers?: string;
 }
 
@@ -106,7 +106,7 @@ function stopSpeaking() {
 }
 
 // ---------------------------------------------------------------------------
-// Bedrock streaming helper (client-side fetch)
+// Bedrock streaming helper
 // ---------------------------------------------------------------------------
 
 async function streamAISpeech(
@@ -134,6 +134,53 @@ async function streamAISpeech(
 }
 
 // ---------------------------------------------------------------------------
+// Shared style tokens
+// ---------------------------------------------------------------------------
+
+const S = {
+  red:   '#8B0000',
+  redL:  '#A50000',
+  gold:  '#B8860B',
+  goldL: '#C9A227',
+  ink:   '#1C1008',
+  paper: '#F4EFE4',
+  paperD:'#EDE6D6',
+  muted: '#5C4A2A',
+  rule:  '#2C1810',
+} as const;
+
+const btnPrimary: React.CSSProperties = {
+  background: S.red,
+  color: S.paper,
+  border: `2px solid ${S.red}`,
+  fontFamily: 'inherit',
+  fontSize: '0.95rem',
+  letterSpacing: '0.02em',
+  padding: '0.75rem 2rem',
+  cursor: 'pointer',
+  fontWeight: 'bold',
+};
+
+const btnSecondary: React.CSSProperties = {
+  background: 'transparent',
+  color: S.ink,
+  border: `1px solid ${S.ink}`,
+  fontFamily: 'inherit',
+  fontSize: '0.85rem',
+  letterSpacing: '0.01em',
+  padding: '0.5rem 1.25rem',
+  cursor: 'pointer',
+};
+
+const sectionLabel: React.CSSProperties = {
+  fontSize: '0.72rem',
+  letterSpacing: '0.05em',
+  color: S.gold,
+  fontWeight: 'bold',
+  marginBottom: '0.5rem',
+};
+
+// ---------------------------------------------------------------------------
 // Setup screen
 // ---------------------------------------------------------------------------
 
@@ -149,33 +196,58 @@ function SetupScreen({
 
   const activeTopic = customTopic.trim() || topic;
 
+  const yourSpeeches = SEQUENCE.filter(
+    (s) => s.type === 'speech' && s.side === side && s.speaker === speaker,
+  );
+
   return (
-    <main className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 flex flex-col font-sans text-white">
-      <header className="border-b border-white/10 px-6 py-4 flex items-center gap-3">
-        <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center text-lg shadow">🏛️</div>
-        <div>
-          <h1 className="font-bold text-white">PF Debate Coach</h1>
-          <p className="text-blue-400 text-xs">Public Forum · AssemblyAI STT · Claude</p>
+    <main style={{ minHeight: '100vh', fontFamily: 'inherit' }}>
+
+      {/* Masthead */}
+      <div style={{ borderBottom: `4px solid ${S.ink}`, background: `rgba(244,239,228,0.92)` }}>
+        <div style={{ borderBottom: `1px solid ${S.gold}`, padding: '0.35rem 2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span style={{ fontSize: '0.6rem', letterSpacing: '0.01em', color: S.muted }}>Public Forum Debate Coach</span>
+          <span style={{ fontSize: '0.6rem', letterSpacing: '0.01em', color: S.muted }}>AssemblyAI · Claude</span>
         </div>
-      </header>
+        <div style={{ padding: '1rem 2rem 0.75rem', textAlign: 'center' }}>
+          <h1 style={{ fontFamily: 'inherit', fontSize: '2.8rem', fontWeight: 'bold', letterSpacing: '-0.01em', margin: 0, lineHeight: 1.1, color: S.ink }}>
+            The Docket
+          </h1>
+          <p style={{ fontSize: '0.75rem', letterSpacing: '0.01em', color: S.gold, margin: '0.3rem 0 0' }}>
+            ✦ Select Your Resolution &amp; Position ✦
+          </p>
+        </div>
+      </div>
 
-      <div className="flex-1 max-w-3xl w-full mx-auto px-4 py-10 flex flex-col gap-8">
+      <div style={{ maxWidth: '860px', margin: '0 auto', padding: '2rem 1.5rem', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2.5rem', background: `rgba(244,239,228,0.88)` }}>
 
-        {/* Topic */}
-        <section>
-          <h2 className="font-semibold text-slate-300 text-sm uppercase tracking-wider mb-3">Resolution</h2>
-          <div className="flex flex-col gap-2">
-            {PF_TOPICS.map((t) => (
+        {/* LEFT: Resolution */}
+        <div style={{ gridColumn: '1 / -1' }}>
+          <div style={sectionLabel}>I. Resolution</div>
+          <div style={{ borderTop: `2px solid ${S.ink}`, borderBottom: `1px solid ${S.rule}` }}>
+            {PF_TOPICS.map((t, i) => (
               <button
                 key={t}
                 onClick={() => { setTopic(t); setCustomTopic(''); }}
-                className={`text-left px-4 py-3 rounded-xl border text-sm transition-all ${
-                  topic === t && !customTopic
-                    ? 'border-blue-500 bg-blue-600/20 text-white font-medium'
-                    : 'border-white/10 bg-white/5 text-slate-300 hover:border-blue-400/50 hover:bg-white/10'
-                }`}
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: '0.75rem',
+                  width: '100%',
+                  background: topic === t && !customTopic ? S.paperD : 'transparent',
+                  border: 'none',
+                  borderBottom: i < PF_TOPICS.length - 1 ? `1px solid ${S.rule}40` : 'none',
+                  padding: '0.65rem 0.75rem',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                  fontFamily: 'inherit',
+                  color: S.ink,
+                }}
               >
-                {t}
+                <span style={{ color: topic === t && !customTopic ? S.red : S.gold, fontSize: '0.7rem', marginTop: '0.2rem', minWidth: '1rem' }}>
+                  {topic === t && !customTopic ? '▶' : `${i + 1}.`}
+                </span>
+                <span style={{ fontSize: '0.9rem', lineHeight: 1.4 }}>{t}</span>
               </button>
             ))}
           </div>
@@ -183,141 +255,171 @@ function SetupScreen({
             type="text"
             value={customTopic}
             onChange={(e) => setCustomTopic(e.target.value)}
-            placeholder="Or type a custom resolution…"
-            className={`w-full mt-2 px-4 py-3 rounded-xl border text-sm outline-none bg-white/5 transition-all ${
-              customTopic ? 'border-blue-500 text-white' : 'border-white/10 text-slate-400 focus:border-blue-400/50'
-            }`}
+            placeholder="Or enter a custom resolution…"
+            style={{
+              width: '100%',
+              border: `1px solid ${S.rule}`,
+              borderTop: 'none',
+              background: customTopic ? S.paperD : 'transparent',
+              fontFamily: 'inherit',
+              fontSize: '0.9rem',
+              padding: '0.6rem 0.75rem',
+              color: S.ink,
+              outline: 'none',
+            }}
           />
-        </section>
+        </div>
 
-        {/* Side */}
-        <section>
-          <h2 className="font-semibold text-slate-300 text-sm uppercase tracking-wider mb-3">Your Side</h2>
-          <div className="flex gap-3">
+        {/* II. Side */}
+        <div>
+          <div style={sectionLabel}>II. Your Side</div>
+          <div style={{ borderTop: `2px solid ${S.ink}` }}>
             {(['pro', 'con'] as const).map((s) => (
               <button
                 key={s}
                 onClick={() => setSide(s)}
-                className={`flex-1 py-3 rounded-xl border font-semibold text-sm uppercase transition-all ${
-                  side === s
-                    ? s === 'pro'
-                      ? 'border-emerald-500 bg-emerald-600/20 text-emerald-300'
-                      : 'border-rose-500 bg-rose-600/20 text-rose-300'
-                    : 'border-white/10 bg-white/5 text-slate-400 hover:border-white/20'
-                }`}
+                style={{
+                  display: 'block',
+                  width: '100%',
+                  border: 'none',
+                  borderBottom: `1px solid ${S.rule}40`,
+                  background: side === s ? (s === 'pro' ? S.red : S.ink) : 'transparent',
+                  color: side === s ? S.paper : S.ink,
+                  fontFamily: 'inherit',
+                  fontSize: '0.9rem',
+                  fontWeight: side === s ? 'bold' : 'normal',
+                  letterSpacing: '0.01em',
+                  padding: '0.7rem 0.75rem',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                }}
               >
-                {s === 'pro' ? '✅ Pro (For)' : '❌ Con (Against)'}
+                {s === 'pro' ? 'Pro — For the Resolution' : 'Con — Against the Resolution'}
               </button>
             ))}
           </div>
-        </section>
+        </div>
 
-        {/* Speaker */}
-        <section>
-          <h2 className="font-semibold text-slate-300 text-sm uppercase tracking-wider mb-3">Your Speaker Position</h2>
-          <div className="flex gap-3">
+        {/* III. Speaker */}
+        <div>
+          <div style={sectionLabel}>III. Speaker Position</div>
+          <div style={{ borderTop: `2px solid ${S.ink}` }}>
             {([1, 2] as const).map((sp) => (
               <button
                 key={sp}
                 onClick={() => setSpeaker(sp)}
-                className={`flex-1 py-3 px-2 rounded-xl border text-sm transition-all ${
-                  speaker === sp
-                    ? 'border-blue-500 bg-blue-600/20 text-blue-200 font-semibold'
-                    : 'border-white/10 bg-white/5 text-slate-400 hover:border-white/20'
-                }`}
+                style={{
+                  display: 'block',
+                  width: '100%',
+                  border: 'none',
+                  borderBottom: `1px solid ${S.rule}40`,
+                  background: speaker === sp ? S.gold : 'transparent',
+                  color: speaker === sp ? S.paper : S.ink,
+                  fontFamily: 'inherit',
+                  fontSize: '0.9rem',
+                  fontWeight: speaker === sp ? 'bold' : 'normal',
+                  padding: '0.7rem 0.75rem',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                }}
               >
-                <div className="font-semibold">{sp === 1 ? '1st Speaker' : '2nd Speaker'}</div>
-                <div className="text-xs text-slate-500 mt-0.5">
-                  {sp === 1 ? 'Constructive + Summary' : 'Rebuttal + Final Focus'}
-                </div>
+                <span style={{ letterSpacing: '0.05em' }}>{sp === 1 ? '1st Speaker' : '2nd Speaker'}</span>
+                <span style={{ fontSize: '0.75rem', opacity: 0.8, marginLeft: '0.5rem', fontStyle: 'italic' }}>
+                  {sp === 1 ? '(Constructive + Summary)' : '(Rebuttal + Final Focus)'}
+                </span>
               </button>
             ))}
           </div>
-        </section>
+        </div>
 
-        {/* What you'll speak */}
-        <section className="bg-white/5 rounded-xl border border-white/10 p-4">
-          <p className="text-xs text-slate-400 uppercase tracking-wider font-semibold mb-2">Your speeches this round</p>
-          <div className="flex flex-col gap-1">
-            {SEQUENCE.filter((s) => s.type === 'speech' && s.side === side && s.speaker === speaker).map((s) => (
-              <div key={s.id} className="flex items-center gap-2 text-sm text-slate-300">
-                <span className="w-1.5 h-1.5 rounded-full bg-blue-400 shrink-0" />
-                {s.label} <span className="text-slate-500">({formatTime(s.duration)})</span>
+        {/* IV. Your speeches */}
+        <div style={{ gridColumn: '1 / -1' }}>
+          <div style={sectionLabel}>IV. Your Speeches This Round</div>
+          <div style={{ border: `1px solid ${S.rule}`, borderLeft: `3px solid ${S.gold}`, padding: '0.75rem 1rem', background: S.paperD }}>
+            {yourSpeeches.map((s) => (
+              <div key={s.id} style={{ display: 'flex', gap: '1rem', fontSize: '0.9rem', marginBottom: '0.25rem', color: S.ink }}>
+                <span style={{ color: S.red, minWidth: '1rem' }}>§</span>
+                <span>{s.label}</span>
+                <span style={{ color: S.muted, marginLeft: 'auto', fontVariantNumeric: 'tabular-nums' }}>{formatTime(s.duration)}</span>
               </div>
             ))}
-            <div className="text-xs text-slate-500 mt-1">AI generates + speaks all other speeches. Crossfire is live back-and-forth.</div>
+            <p style={{ fontSize: '0.75rem', color: S.muted, marginTop: '0.5rem', fontStyle: 'italic', margin: '0.6rem 0 0' }}>
+              All other speeches are generated and delivered by the opposing AI. Crossfire is live.
+            </p>
           </div>
-        </section>
+        </div>
 
-        <button
-          onClick={() => onStart({ topic: activeTopic, side, speaker })}
-          className="w-full py-4 bg-blue-600 hover:bg-blue-500 active:scale-[0.99] text-white rounded-2xl font-semibold text-lg transition-all shadow-lg shadow-blue-900/50"
-        >
-          Start Round 🏛️
-        </button>
+        {/* Start */}
+        <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'center', paddingTop: '0.5rem', borderTop: `1px solid ${S.rule}` }}>
+          <button
+            onClick={() => onStart({ topic: activeTopic, side, speaker })}
+            style={{ ...btnPrimary, fontSize: '1rem', padding: '0.9rem 3rem', letterSpacing: '0.01em' }}
+          >
+            Commence Round
+          </button>
+        </div>
       </div>
     </main>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Speech timeline sidebar
+// Docket sidebar
 // ---------------------------------------------------------------------------
 
-function Timeline({
+function Docket({
   currentIdx,
-  slots,
   completedSpeeches,
   userSide,
   userSpeaker,
 }: {
   currentIdx: number;
-  slots: SpeechSlot[];
   completedSpeeches: CompletedSpeech[];
   userSide: 'pro' | 'con';
   userSpeaker: 1 | 2;
 }) {
   const doneIds = new Set(completedSpeeches.map((s) => s.slotId));
   return (
-    <div className="flex flex-col gap-1 overflow-y-auto max-h-full pr-1">
-      {slots.map((slot, i) => {
-        const state: SlotState = doneIds.has(slot.id) ? 'done' : i === currentIdx ? 'active' : 'pending';
-        const isUser = slot.type === 'speech' && slot.side === userSide && slot.speaker === userSpeaker;
-        const isCrossfire = slot.type === 'crossfire';
-        return (
-          <div
-            key={slot.id}
-            className={`flex items-start gap-2 px-2 py-1.5 rounded-lg text-xs transition-all ${
-              state === 'active'   ? 'bg-blue-600/30 border border-blue-500/50' :
-              state === 'done'     ? 'opacity-50' :
-              'opacity-30'
-            }`}
-          >
-            <div className={`mt-0.5 w-2 h-2 rounded-full shrink-0 ${
-              state === 'done'   ? 'bg-emerald-500' :
-              state === 'active' ? 'bg-blue-400 animate-pulse' :
-              isCrossfire        ? 'bg-amber-500/50' :
-              'bg-slate-600'
-            }`} />
-            <div>
-              <div className={`font-medium leading-tight ${
-                isUser      ? 'text-blue-200' :
-                isCrossfire ? 'text-amber-200' :
-                'text-slate-300'
-              }`}>
+    <div style={{ fontFamily: 'inherit', overflowY: 'auto' }}>
+      <div style={sectionLabel}>Docket</div>
+      <div style={{ borderTop: `2px solid ${S.ink}` }}>
+        {SEQUENCE.map((slot, i) => {
+          const state: SlotState = doneIds.has(slot.id) ? 'done' : i === currentIdx ? 'active' : 'pending';
+          const isUser     = slot.type === 'speech' && slot.side === userSide && slot.speaker === userSpeaker;
+          const isCrossfire = slot.type === 'crossfire';
+          return (
+            <div
+              key={slot.id}
+              style={{
+                borderBottom: `1px solid ${S.rule}30`,
+                padding: '0.4rem 0.5rem',
+                background: state === 'active' ? S.paperD : 'transparent',
+                opacity: state === 'pending' ? 0.4 : 1,
+                borderLeft: state === 'active' ? `3px solid ${S.red}` : '3px solid transparent',
+              }}
+            >
+              <div style={{
+                fontSize: '0.72rem',
+                fontWeight: state === 'active' ? 'bold' : 'normal',
+                color: isCrossfire ? S.gold : isUser ? S.red : S.ink,
+                letterSpacing: '0.02em',
+              }}>
+                {state === 'done' ? '✓ ' : state === 'active' ? '▶ ' : `${i + 1}. `}
                 {slot.label}
               </div>
-              <div className="text-slate-500">{formatTime(slot.duration)}{isUser ? ' · you' : ''}</div>
+              <div style={{ fontSize: '0.65rem', color: S.muted, marginTop: '0.1rem' }}>
+                {formatTime(slot.duration)}{isUser ? ' · you' : ''}
+              </div>
             </div>
-          </div>
-        );
-      })}
+          );
+        })}
+      </div>
     </div>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Main debate screen
+// Debate screen
 // ---------------------------------------------------------------------------
 
 function DebateScreen({
@@ -331,16 +433,16 @@ function DebateScreen({
   speaker: 1 | 2;
   onFinish: (speeches: CompletedSpeech[]) => void;
 }) {
-  const [currentIdx,      setCurrentIdx]      = useState(0);
-  const [slotPhase,       setSlotPhase]       = useState<'intro' | 'running' | 'done'>('intro');
-  const [turnState,       setTurnState]       = useState<TurnState>('idle');
-  const [timeLeft,        setTimeLeft]        = useState(SEQUENCE[0].duration);
+  const [currentIdx,        setCurrentIdx]        = useState(0);
+  const [slotPhase,         setSlotPhase]         = useState<'intro' | 'running' | 'done'>('intro');
+  const [turnState,         setTurnState]         = useState<TurnState>('idle');
+  const [timeLeft,          setTimeLeft]          = useState(SEQUENCE[0].duration);
   const [completedSpeeches, setCompletedSpeeches] = useState<CompletedSpeech[]>([]);
-  const [streamingText,   setStreamingText]   = useState('');
-  const [partialSTT,      setPartialSTT]      = useState('');
-  const [crossfireMsgs,   setCrossfireMsgs]   = useState<CrossfireMessage[]>([]);
-  const [errorMsg,        setErrorMsg]        = useState('');
-  const [userTranscript,  setUserTranscript]  = useState(''); // accumulates user speech
+  const [streamingText,     setStreamingText]     = useState('');
+  const [partialSTT,        setPartialSTT]        = useState('');
+  const [crossfireMsgs,     setCrossfireMsgs]     = useState<CrossfireMessage[]>([]);
+  const [errorMsg,          setErrorMsg]          = useState('');
+  const [userTranscript,    setUserTranscript]    = useState('');
 
   const timerRef         = useRef<ReturnType<typeof setInterval> | null>(null);
   const sttWsRef         = useRef<WebSocket | null>(null);
@@ -351,28 +453,22 @@ function DebateScreen({
   const completedRef     = useRef<CompletedSpeech[]>([]);
   const crossfireHistory = useRef<{ role: 'user' | 'assistant'; content: string }[]>([]);
   const userSpeechBuffer = useRef('');
+  const crossfireMsgsRef = useRef<CrossfireMessage[]>([]);
 
   const currentSlot = SEQUENCE[currentIdx];
   const isUserSlot  = currentSlot.type === 'speech' && currentSlot.side === side && currentSlot.speaker === speaker;
   const isAISlot    = currentSlot.type === 'speech' && !isUserSlot;
   const isCrossfire = currentSlot.type === 'crossfire';
 
-  // Build prior context string for AI speeches
   const buildPriorContext = useCallback(() => {
-    return completedRef.current
-      .map((s) => `[${s.label}]\n${s.text}`)
-      .join('\n\n---\n\n');
+    return completedRef.current.map((s) => `[${s.label}]\n${s.text}`).join('\n\n---\n\n');
   }, []);
 
-  // Start/stop timer
   const startTimer = useCallback((duration: number) => {
     setTimeLeft(duration);
     timerRef.current = setInterval(() => {
       setTimeLeft((prev) => {
-        if (prev <= 1) {
-          clearInterval(timerRef.current!);
-          return 0;
-        }
+        if (prev <= 1) { clearInterval(timerRef.current!); return 0; }
         return prev - 1;
       });
     }, 1000);
@@ -382,7 +478,6 @@ function DebateScreen({
     if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
   }, []);
 
-  // STT setup
   const startSTT = useCallback(async (onFinal: (text: string) => void, onPartial: (t: string) => void) => {
     const tokenRes = await fetch('/api/aai-token');
     if (!tokenRes.ok) throw new Error('Failed to get AssemblyAI token');
@@ -395,7 +490,6 @@ function DebateScreen({
 
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
     streamRef.current = stream;
-
     const source  = audioCtx.createMediaStreamSource(stream);
     const worklet = new AudioWorkletNode(audioCtx, 'pcm-processor', { processorOptions: { targetSampleRate: 16000 } });
     source.connect(worklet);
@@ -404,24 +498,18 @@ function DebateScreen({
       `wss://streaming.assemblyai.com/v3/ws?sample_rate=16000&speech_model=u3-rt-pro&token=${token}`,
     );
     sttWsRef.current = ws;
-
-    ws.onopen = () => { sessionActiveRef.current = true; };
+    ws.onopen  = () => { sessionActiveRef.current = true; };
     ws.onmessage = (ev) => {
       try {
         const msg = JSON.parse(ev.data as string) as { type: string; transcript?: string; end_of_turn?: boolean };
         if (msg.type === 'Turn') {
-          if (msg.end_of_turn) {
-            onPartial('');
-            if (msg.transcript?.trim()) onFinal(msg.transcript);
-          } else {
-            onPartial(msg.transcript ?? '');
-          }
+          if (msg.end_of_turn) { onPartial(''); if (msg.transcript?.trim()) onFinal(msg.transcript); }
+          else onPartial(msg.transcript ?? '');
         }
       } catch { /* ignore */ }
     };
     ws.onerror = () => setErrorMsg('STT WebSocket error');
     ws.onclose = () => { sessionActiveRef.current = false; };
-
     worklet.port.onmessage = (e: MessageEvent<ArrayBuffer>) => {
       if (!sessionActiveRef.current || suppressAudioRef.current) return;
       if (ws.readyState === WebSocket.OPEN) ws.send(e.data);
@@ -441,7 +529,6 @@ function DebateScreen({
     audioCtxRef.current = null;
   }, []);
 
-  // Save a completed speech and move to next slot
   const saveAndAdvance = useCallback((slotId: SpeechId, label: string, text: string, byUser: boolean) => {
     const entry: CompletedSpeech = { slotId, label, text, byUser };
     completedRef.current = [...completedRef.current, entry];
@@ -451,20 +538,13 @@ function DebateScreen({
     setUserTranscript('');
     userSpeechBuffer.current = '';
     crossfireHistory.current = [];
+    crossfireMsgsRef.current = [];
 
     const next = currentIdx + 1;
-    if (next >= SEQUENCE.length) {
-      stopSTT();
-      onFinish(completedRef.current);
-    } else {
-      setCurrentIdx(next);
-      setSlotPhase('intro');
-      setTurnState('idle');
-      setCrossfireMsgs([]);
-    }
+    if (next >= SEQUENCE.length) { stopSTT(); onFinish(completedRef.current); }
+    else { setCurrentIdx(next); setSlotPhase('intro'); setTurnState('idle'); setCrossfireMsgs([]); }
   }, [currentIdx, onFinish, stopSTT]);
 
-  // ---------- AI speech slot ----------
   const runAISpeech = useCallback(async (slot: SpeechSlot) => {
     setTurnState('ai-generating');
     setStreamingText('');
@@ -473,29 +553,18 @@ function DebateScreen({
       setStreamingText('');
       setTurnState('speaking');
       suppressAudioRef.current = true;
-      speak(fullText, () => {
-        suppressAudioRef.current = false;
-        setTurnState('idle');
-        saveAndAdvance(slot.id, slot.label, fullText, false);
-      });
-    } catch (err) {
-      setErrorMsg(String(err));
-    }
+      speak(fullText, () => { suppressAudioRef.current = false; setTurnState('idle'); saveAndAdvance(slot.id, slot.label, fullText, false); });
+    } catch (err) { setErrorMsg(String(err)); }
   }, [topic, buildPriorContext, saveAndAdvance]);
 
-  // ---------- User speech slot ----------
   const runUserSpeech = useCallback(async (slot: SpeechSlot) => {
     userSpeechBuffer.current = '';
     setUserTranscript('');
     setTurnState('listening');
     startTimer(slot.duration);
-
     await startSTT(
       (finalText) => {
-        // accumulate final utterances
-        userSpeechBuffer.current = userSpeechBuffer.current
-          ? userSpeechBuffer.current + ' ' + finalText
-          : finalText;
+        userSpeechBuffer.current = userSpeechBuffer.current ? userSpeechBuffer.current + ' ' + finalText : finalText;
         setUserTranscript(userSpeechBuffer.current);
         setPartialSTT('');
       },
@@ -503,24 +572,21 @@ function DebateScreen({
     );
   }, [startTimer, startSTT]);
 
-  // User clicks "Done Speaking"
   const finishUserSpeech = useCallback(() => {
-    stopTimer();
-    stopSTT();
-    setTurnState('idle');
+    stopTimer(); stopSTT(); setTurnState('idle');
     const text = userSpeechBuffer.current.trim() || '[No speech recorded]';
     saveAndAdvance(currentSlot.id, currentSlot.label, text, true);
   }, [stopTimer, stopSTT, currentSlot, saveAndAdvance]);
 
-  // ---------- Crossfire ----------
   const runCrossfireTurn = useCallback(async (userText: string) => {
     if (!userText.trim()) return;
     suppressAudioRef.current = true;
-    setCrossfireMsgs((prev) => [...prev, { role: 'user', text: userText }]);
+    const newMsg: CrossfireMessage = { role: 'user', text: userText };
+    crossfireMsgsRef.current = [...crossfireMsgsRef.current, newMsg];
+    setCrossfireMsgs([...crossfireMsgsRef.current]);
     crossfireHistory.current.push({ role: 'user', content: userText });
     setTurnState('processing');
 
-    const priorSpeeches = buildPriorContext();
     const crossfireSide = currentSlot.id === 'crossfire-1'
       ? (side === 'pro' ? 'con' : 'pro') + ' 1st speaker'
       : currentSlot.id === 'crossfire-2'
@@ -529,9 +595,8 @@ function DebateScreen({
 
     const systemPrompt =
       `You are ${crossfireSide} in a Public Forum debate on: "${topic}".\n` +
-      `Prior speeches for context:\n${priorSpeeches}\n\n` +
-      `You are in crossfire. Answer questions directly and ask follow-ups when appropriate.\n` +
-      `Keep responses to 1-3 sentences. Speak naturally.`;
+      `Prior speeches:\n${buildPriorContext()}\n\n` +
+      `Answer questions directly and ask follow-ups. Keep responses to 1-3 sentences.`;
 
     try {
       const res = await fetch('/api/debate', {
@@ -539,7 +604,7 @@ function DebateScreen({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ messages: crossfireHistory.current, system: systemPrompt }),
       });
-      const reader  = res.body!.getReader();
+      const reader = res.body!.getReader();
       const decoder = new TextDecoder();
       let full = '';
       setTurnState('speaking');
@@ -550,46 +615,33 @@ function DebateScreen({
         setStreamingText(full);
       }
       setStreamingText('');
-      setCrossfireMsgs((prev) => [...prev, { role: 'ai', text: full }]);
+      const aiMsg: CrossfireMessage = { role: 'ai', text: full };
+      crossfireMsgsRef.current = [...crossfireMsgsRef.current, aiMsg];
+      setCrossfireMsgs([...crossfireMsgsRef.current]);
       crossfireHistory.current.push({ role: 'assistant', content: full });
-
-      speak(full, () => {
-        suppressAudioRef.current = false;
-        setTurnState('listening');
-      });
-    } catch (err) {
-      setErrorMsg(String(err));
-      suppressAudioRef.current = false;
-      setTurnState('listening');
-    }
+      speak(full, () => { suppressAudioRef.current = false; setTurnState('listening'); });
+    } catch (err) { setErrorMsg(String(err)); suppressAudioRef.current = false; setTurnState('listening'); }
   }, [topic, side, buildPriorContext, currentSlot.id]);
 
   const startCrossfire = useCallback(async (slot: SpeechSlot) => {
     setTurnState('listening');
     startTimer(slot.duration);
     crossfireHistory.current = [];
+    crossfireMsgsRef.current = [];
     setCrossfireMsgs([]);
-
     await startSTT(
-      (finalText) => {
-        setPartialSTT('');
-        runCrossfireTurn(finalText);
-      },
-      (partial) => {
-        if (!suppressAudioRef.current) setPartialSTT(partial);
-      },
+      (finalText) => { setPartialSTT(''); runCrossfireTurn(finalText); },
+      (partial)   => { if (!suppressAudioRef.current) setPartialSTT(partial); },
     );
   }, [startTimer, startSTT, runCrossfireTurn]);
 
   const finishCrossfire = useCallback(() => {
-    stopTimer();
-    stopSTT();
-    setTurnState('idle');
-    const transcript = crossfireMsgs.map((m) => `${m.role === 'user' ? (side === 'pro' ? 'Pro' : 'Con') : (side === 'pro' ? 'Con' : 'Pro')}: ${m.text}`).join('\n');
+    stopTimer(); stopSTT(); setTurnState('idle');
+    const msgs = crossfireMsgsRef.current;
+    const transcript = msgs.map((m) => `${m.role === 'user' ? (side === 'pro' ? 'Pro' : 'Con') : (side === 'pro' ? 'Con' : 'Pro')}: ${m.text}`).join('\n');
     saveAndAdvance(currentSlot.id, currentSlot.label, transcript || '[No crossfire recorded]', true);
-  }, [stopTimer, stopSTT, crossfireMsgs, side, saveAndAdvance, currentSlot]);
+  }, [stopTimer, stopSTT, crossfireMsgsRef, side, saveAndAdvance, currentSlot]);
 
-  // Time up — auto-finish
   useEffect(() => {
     if (timeLeft === 0 && slotPhase === 'running') {
       if (isUserSlot) finishUserSpeech();
@@ -597,206 +649,193 @@ function DebateScreen({
     }
   }, [timeLeft, slotPhase, isUserSlot, isCrossfire, finishUserSpeech, finishCrossfire]);
 
-  // Kick off the current slot when entering 'running' phase
   useEffect(() => {
     if (slotPhase !== 'running') return;
     if (isAISlot) runAISpeech(currentSlot);
     else if (isUserSlot) runUserSpeech(currentSlot);
     else if (isCrossfire) startCrossfire(currentSlot);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slotPhase, currentIdx]);
 
-  // Cleanup on unmount
-  useEffect(() => {
-    return () => {
-      stopTimer();
-      stopSTT();
-      stopSpeaking();
-    };
-  }, [stopTimer, stopSTT]);
+  useEffect(() => { return () => { stopTimer(); stopSTT(); stopSpeaking(); }; }, [stopTimer, stopSTT]);
 
   const progressPct = ((currentSlot.duration - timeLeft) / currentSlot.duration) * 100;
 
-  return (
-    <main className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 flex flex-col font-sans text-white">
-      {/* Header */}
-      <header className="border-b border-white/10 px-4 py-3 flex items-center gap-3 shrink-0">
-        <div className="w-8 h-8 rounded-xl bg-blue-600 flex items-center justify-center text-base shrink-0">🏛️</div>
-        <div className="flex-1 min-w-0">
-          <p className="text-xs text-blue-400 font-semibold uppercase tracking-widest">Round in progress</p>
-          <p className="text-sm font-semibold text-white truncate">{topic}</p>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${side === 'pro' ? 'bg-emerald-600/30 text-emerald-300' : 'bg-rose-600/30 text-rose-300'}`}>
-            You: {side} {speaker}
-          </span>
-        </div>
-      </header>
+  const statusColor = turnState === 'listening' ? S.red : turnState === 'speaking' || turnState === 'ai-generating' ? S.gold : S.muted;
+  const statusLabel = turnState === 'listening' ? 'Listening' : turnState === 'processing' ? 'Processing' : turnState === 'speaking' ? 'Speaking' : turnState === 'ai-generating' ? 'Generating' : 'Standby';
 
-      <div className="flex flex-1 overflow-hidden">
-        {/* Sidebar timeline */}
-        <aside className="w-44 shrink-0 border-r border-white/10 p-3 overflow-y-auto hidden sm:block">
-          <Timeline
-            currentIdx={currentIdx}
-            slots={SEQUENCE}
-            completedSpeeches={completedSpeeches}
-            userSide={side}
-            userSpeaker={speaker}
-          />
+  return (
+    <main style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', fontFamily: 'inherit' }}>
+
+      {/* Header */}
+      <div style={{ borderBottom: `4px solid ${S.ink}`, background: `rgba(244,239,228,0.95)` }}>
+        <div style={{ borderBottom: `1px solid ${S.gold}`, padding: '0.3rem 1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span style={{ fontSize: '0.6rem', letterSpacing: '0.01em', color: S.muted }}>Round in Progress</span>
+          <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
+            <span style={{ fontSize: '0.6rem', letterSpacing: '0.01em', color: side === 'pro' ? S.red : S.ink, fontWeight: 'bold' }}>
+              You: {side.toUpperCase()} {speaker === 1 ? '1st' : '2nd'}
+            </span>
+          </div>
+        </div>
+        <div style={{ padding: '0.5rem 1.5rem', display: 'flex', alignItems: 'baseline', gap: '1.5rem' }}>
+          <h2 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 'bold', flex: 1, lineHeight: 1.3, color: S.ink }}>{topic}</h2>
+          {slotPhase === 'running' && (
+            <div style={{
+              fontSize: '1.8rem',
+              fontWeight: 'bold',
+              fontVariantNumeric: 'tabular-nums',
+              color: timeLeft <= 30 ? S.red : S.ink,
+              letterSpacing: '-0.02em',
+              minWidth: '4rem',
+              textAlign: 'right',
+            }}>
+              {formatTime(timeLeft)}
+            </div>
+          )}
+        </div>
+        {/* Progress bar */}
+        {slotPhase === 'running' && (
+          <div style={{ height: '3px', background: S.paperD }}>
+            <div style={{ height: '3px', width: `${100 - progressPct}%`, background: timeLeft <= 30 ? S.red : S.gold, transition: 'width 1s linear' }} />
+          </div>
+        )}
+      </div>
+
+      {/* Status strip */}
+      <div style={{ borderBottom: `1px solid ${S.rule}30`, padding: '0.3rem 1.5rem', display: 'flex', gap: '1rem', alignItems: 'center', background: `rgba(237,230,214,0.92)` }}>
+        <span className={turnState !== 'idle' ? 'pulse' : ''} style={{ display: 'inline-block', width: '6px', height: '6px', background: statusColor }} />
+        <span style={{ fontSize: '0.65rem', letterSpacing: '0.01em', color: statusColor, fontWeight: 'bold' }}>{statusLabel}</span>
+        {errorMsg && <span style={{ fontSize: '0.7rem', color: S.red, marginLeft: '1rem' }}>{errorMsg}</span>}
+      </div>
+
+      {/* Body */}
+      <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
+
+        {/* Docket sidebar */}
+        <aside style={{ width: '160px', borderRight: `1px solid ${S.rule}30`, padding: '1rem 0.75rem', overflowY: 'auto', flexShrink: 0, background: `rgba(244,239,228,0.90)` }}>
+          <Docket currentIdx={currentIdx} completedSpeeches={completedSpeeches} userSide={side} userSpeaker={speaker} />
         </aside>
 
-        {/* Main content */}
-        <div className="flex-1 flex flex-col overflow-hidden">
+        {/* Main */}
+        <div style={{ flex: 1, overflowY: 'auto', padding: '1.5rem', background: `rgba(244,239,228,0.88)` }}>
 
-          {/* Current slot header */}
-          <div className="border-b border-white/10 px-4 py-3 flex items-center gap-3">
-            <div>
-              <p className="font-bold text-white text-base">{currentSlot.label}</p>
-              <p className="text-xs text-slate-400">
-                {isUserSlot ? 'Your speech' : isAISlot ? 'AI speaking' : `Crossfire · ${currentSlot.crossfireSpeakers}`}
-              </p>
-            </div>
-            {slotPhase === 'running' && (
-              <div className="ml-auto text-right">
-                <div className={`text-2xl font-black tabular-nums ${timeLeft <= 30 ? 'text-rose-400' : 'text-white'}`}>
-                  {formatTime(timeLeft)}
-                </div>
-              </div>
-            )}
+          {/* Speech label */}
+          <div style={{ borderBottom: `2px solid ${S.ink}`, paddingBottom: '0.5rem', marginBottom: '1.25rem', display: 'flex', alignItems: 'baseline', gap: '1rem' }}>
+            <span style={{ fontSize: '0.65rem', letterSpacing: '0.01em', color: S.gold }}>§</span>
+            <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 'bold', color: S.ink }}>{currentSlot.label}</h3>
+            <span style={{ fontSize: '0.75rem', color: S.muted, fontStyle: 'italic' }}>
+              {isUserSlot ? 'your speech' : isAISlot ? 'ai speech' : `crossfire · ${currentSlot.crossfireSpeakers}`}
+            </span>
           </div>
 
-          {/* Timer bar */}
-          {slotPhase === 'running' && (
-            <div className="h-1 bg-white/10">
-              <div
-                className="h-1 bg-blue-500 transition-all"
-                style={{ width: `${100 - progressPct}%` }}
-              />
+          {/* INTRO */}
+          {slotPhase === 'intro' && (
+            <div style={{ maxWidth: '520px' }}>
+              <p style={{ fontSize: '0.95rem', lineHeight: 1.7, color: S.ink, marginBottom: '1.5rem' }}>
+                {isUserSlot
+                  ? `You have ${formatTime(currentSlot.duration)} for your ${currentSlot.label}. Click the button when you are ready to begin speaking. The timer starts immediately.`
+                  : isAISlot
+                  ? `The opposing side will now deliver their ${currentSlot.label} (${formatTime(currentSlot.duration)}). Click to generate and hear the speech.`
+                  : `${formatTime(currentSlot.duration)} crossfire between ${currentSlot.crossfireSpeakers}. Speak to ask or answer. Click End when finished.`}
+              </p>
+              {errorMsg && <p style={{ color: S.red, fontSize: '0.85rem', marginBottom: '1rem' }}>{errorMsg}</p>}
+              <button
+                onClick={() => setSlotPhase('running')}
+                style={btnPrimary}
+              >
+                {isUserSlot ? 'Begin Speech' : isAISlot ? 'Generate Speech' : 'Begin Crossfire'}
+              </button>
             </div>
           )}
 
-          {/* Content area */}
-          <div className="flex-1 overflow-y-auto px-4 py-4">
+          {/* AI SPEECH */}
+          {slotPhase === 'running' && isAISlot && (
+            <div>
+              <p style={{ ...sectionLabel, marginBottom: '0.75rem' }}>
+                {turnState === 'ai-generating' ? '— Drafting speech…' : '— Delivering speech…'}
+              </p>
+              {streamingText && (
+                <div style={{
+                  borderLeft: `3px solid ${S.gold}`,
+                  paddingLeft: '1rem',
+                  fontSize: '0.95rem',
+                  lineHeight: 1.8,
+                  color: S.ink,
+                  whiteSpace: 'pre-wrap',
+                }}>
+                  {streamingText}
+                  {turnState === 'ai-generating' && <span className="blink" style={{ borderLeft: `2px solid ${S.gold}`, marginLeft: '2px' }} />}
+                </div>
+              )}
+            </div>
+          )}
 
-            {/* INTRO */}
-            {slotPhase === 'intro' && (
-              <div className="flex flex-col items-center justify-center h-full gap-6 text-center">
-                <div className={`w-16 h-16 rounded-2xl flex items-center justify-center text-3xl ${
-                  isUserSlot ? 'bg-blue-600/30' : isAISlot ? 'bg-violet-600/30' : 'bg-amber-600/30'
-                }`}>
-                  {isUserSlot ? '🎤' : isAISlot ? '🤖' : '⚡'}
+          {/* USER SPEECH */}
+          {slotPhase === 'running' && isUserSlot && (
+            <div>
+              <p style={{ ...sectionLabel, color: S.red, marginBottom: '0.75rem' }}>— Microphone active</p>
+              {userTranscript && (
+                <div style={{
+                  borderLeft: `3px solid ${S.red}`,
+                  paddingLeft: '1rem',
+                  fontSize: '0.95rem',
+                  lineHeight: 1.8,
+                  color: S.ink,
+                  whiteSpace: 'pre-wrap',
+                  marginBottom: '0.75rem',
+                }}>
+                  {userTranscript}
                 </div>
-                <div>
-                  <h2 className="text-xl font-bold text-white">{currentSlot.label}</h2>
-                  <p className="text-slate-400 mt-1 text-sm">
-                    {isUserSlot
-                      ? `You have ${formatTime(currentSlot.duration)}. Click Start when ready.`
-                      : isAISlot
-                      ? `AI will generate and speak this ${formatTime(currentSlot.duration)} speech.`
-                      : `${formatTime(currentSlot.duration)} crossfire with ${currentSlot.crossfireSpeakers}. Speak to ask or answer.`}
-                  </p>
-                </div>
-                {errorMsg && (
-                  <p className="text-red-400 text-sm bg-red-900/30 border border-red-700/50 rounded-xl px-4 py-2">{errorMsg}</p>
-                )}
-                <button
-                  onClick={() => setSlotPhase('running')}
-                  className="px-8 py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-semibold transition-all"
-                >
-                  {isUserSlot ? 'Start Speaking' : isAISlot ? 'Generate Speech' : 'Start Crossfire'}
-                </button>
-              </div>
-            )}
+              )}
+              {partialSTT && (
+                <p style={{ fontSize: '0.9rem', color: S.muted, fontStyle: 'italic', marginBottom: '1rem' }}>{partialSTT}</p>
+              )}
+              <button onClick={finishUserSpeech} style={btnSecondary}>End Speech</button>
+            </div>
+          )}
 
-            {/* AI SPEECH */}
-            {slotPhase === 'running' && isAISlot && (
-              <div className="flex flex-col gap-3">
-                <div className="flex items-center gap-2 text-sm text-violet-300">
-                  <div className="w-2 h-2 rounded-full bg-violet-400 animate-pulse" />
-                  {turnState === 'ai-generating' ? 'Generating speech…' : 'Speaking…'}
-                </div>
-                {streamingText && (
-                  <div className="bg-white/5 border border-white/10 rounded-xl p-4 text-sm text-slate-300 leading-relaxed whitespace-pre-wrap">
-                    {streamingText}
-                    {turnState === 'ai-generating' && (
-                      <span className="inline-block w-1.5 h-3.5 bg-violet-400 ml-1 animate-pulse rounded-sm" />
-                    )}
+          {/* CROSSFIRE */}
+          {slotPhase === 'running' && isCrossfire && (
+            <div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '1rem' }}>
+                {crossfireMsgs.map((m, i) => (
+                  <div key={i} style={{ display: 'flex', gap: '0.75rem', justifyContent: m.role === 'user' ? 'flex-end' : 'flex-start' }}>
+                    <div style={{
+                      maxWidth: '75%',
+                      padding: '0.5rem 0.75rem',
+                      border: `1px solid ${m.role === 'user' ? S.red : S.rule}`,
+                      borderLeft: m.role === 'user' ? `3px solid ${S.red}` : `3px solid ${S.gold}`,
+                      background: m.role === 'user' ? `${S.red}08` : S.paperD,
+                      fontSize: '0.9rem',
+                      lineHeight: 1.6,
+                      color: S.ink,
+                    }}>
+                      <span style={{ fontSize: '0.6rem', letterSpacing: '0.01em', color: m.role === 'user' ? S.red : S.gold, display: 'block', marginBottom: '0.2rem' }}>
+                        {m.role === 'user' ? side.toUpperCase() : (side === 'pro' ? 'CON' : 'PRO')}
+                      </span>
+                      {m.text}
+                    </div>
                   </div>
-                )}
-              </div>
-            )}
-
-            {/* USER SPEECH */}
-            {slotPhase === 'running' && isUserSlot && (
-              <div className="flex flex-col gap-4">
-                <div className="flex items-center gap-2 text-sm text-blue-300">
-                  <div className="w-2 h-2 rounded-full bg-blue-400 animate-pulse" />
-                  Mic is live — speak your speech
-                </div>
-                {userTranscript && (
-                  <div className="bg-blue-600/10 border border-blue-500/30 rounded-xl p-4 text-sm text-blue-100 leading-relaxed whitespace-pre-wrap">
-                    {userTranscript}
+                ))}
+                {streamingText && turnState === 'speaking' && (
+                  <div style={{ display: 'flex', justifyContent: 'flex-start' }}>
+                    <div style={{ maxWidth: '75%', padding: '0.5rem 0.75rem', border: `1px solid ${S.rule}`, borderLeft: `3px solid ${S.gold}`, background: S.paperD, fontSize: '0.9rem', lineHeight: 1.6, color: S.ink }}>
+                      <span style={{ fontSize: '0.6rem', letterSpacing: '0.01em', color: S.gold, display: 'block', marginBottom: '0.2rem' }}>
+                        {side === 'pro' ? 'CON' : 'PRO'}
+                      </span>
+                      {streamingText}<span className="blink" style={{ borderLeft: `2px solid ${S.gold}`, marginLeft: '2px' }} />
+                    </div>
                   </div>
                 )}
                 {partialSTT && (
-                  <div className="text-sm text-blue-400 italic px-1">{partialSTT}</div>
+                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                    <p style={{ fontSize: '0.85rem', color: S.muted, fontStyle: 'italic' }}>{partialSTT}</p>
+                  </div>
                 )}
-                {errorMsg && <p className="text-red-400 text-sm">{errorMsg}</p>}
-                <button
-                  onClick={finishUserSpeech}
-                  className="self-start px-6 py-2.5 bg-slate-700 hover:bg-slate-600 text-white rounded-xl text-sm font-semibold transition-all border border-white/10"
-                >
-                  Done Speaking
-                </button>
               </div>
-            )}
-
-            {/* CROSSFIRE */}
-            {slotPhase === 'running' && isCrossfire && (
-              <div className="flex flex-col gap-3">
-                <div className="flex items-center gap-2 text-sm text-amber-300">
-                  <div className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
-                  {turnState === 'listening' ? 'Your turn — speak a question or answer' : turnState === 'speaking' ? 'Opponent responding…' : 'Processing…'}
-                </div>
-
-                <div className="flex flex-col gap-2">
-                  {crossfireMsgs.map((m, i) => (
-                    <div key={i} className={`flex gap-2 ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                      <div className={`max-w-[80%] px-3 py-2 rounded-xl text-sm leading-relaxed ${
-                        m.role === 'user'
-                          ? 'bg-blue-600/40 text-blue-100'
-                          : 'bg-white/10 text-slate-200 border border-white/10'
-                      }`}>
-                        {m.text}
-                      </div>
-                    </div>
-                  ))}
-                  {streamingText && turnState === 'speaking' && (
-                    <div className="flex justify-start">
-                      <div className="max-w-[80%] px-3 py-2 rounded-xl text-sm bg-white/10 text-slate-200 border border-white/10">
-                        {streamingText}
-                        <span className="inline-block w-1 h-3 bg-slate-400 ml-0.5 animate-pulse rounded-sm" />
-                      </div>
-                    </div>
-                  )}
-                  {partialSTT && (
-                    <div className="flex justify-end">
-                      <div className="max-w-[80%] px-3 py-2 rounded-xl text-sm bg-blue-600/20 text-blue-300 italic border border-blue-500/20">
-                        {partialSTT}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                <button
-                  onClick={finishCrossfire}
-                  className="self-start mt-2 px-6 py-2.5 bg-slate-700 hover:bg-slate-600 text-white rounded-xl text-sm font-semibold transition-all border border-white/10"
-                >
-                  End Crossfire
-                </button>
-              </div>
-            )}
-          </div>
+              <button onClick={finishCrossfire} style={btnSecondary}>End Crossfire</button>
+            </div>
+          )}
         </div>
       </div>
     </main>
@@ -804,7 +843,7 @@ function DebateScreen({
 }
 
 // ---------------------------------------------------------------------------
-// Results screen
+// Results
 // ---------------------------------------------------------------------------
 
 function ResultsScreen({
@@ -823,100 +862,103 @@ function ResultsScreen({
   onRestart: () => void;
 }) {
   const userWon = result?.winner === userSide;
-  const userPoints = userSide === 'pro'
-    ? (userSpeaker === 1 ? result?.pro1 : result?.pro2)
-    : (userSpeaker === 1 ? result?.con1 : result?.con2);
 
   return (
-    <main className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 font-sans text-white">
-      <header className="border-b border-white/10 px-6 py-4 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center text-lg">🏛️</div>
-          <h1 className="font-bold text-white">Judge's Decision</h1>
-        </div>
-        <button
-          onClick={onRestart}
-          className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-sm font-semibold transition-all"
-        >
-          New Round
-        </button>
-      </header>
+    <main style={{ minHeight: '100vh', fontFamily: 'inherit' }}>
 
-      <div className="max-w-3xl mx-auto px-4 py-8 flex flex-col gap-6">
-        {/* Topic */}
-        <div className="bg-white/5 rounded-xl border border-white/10 p-4">
-          <p className="text-xs text-blue-400 font-semibold uppercase tracking-widest mb-1">Resolution</p>
-          <p className="text-slate-200 text-sm">{topic}</p>
-          <p className="text-xs text-slate-500 mt-1">You: {userSide.toUpperCase()} {userSpeaker === 1 ? '1st' : '2nd'} speaker</p>
+      {/* Masthead */}
+      <div style={{ borderBottom: `4px solid ${S.ink}`, background: `rgba(244,239,228,0.92)` }}>
+        <div style={{ borderBottom: `1px solid ${S.gold}`, padding: '0.35rem 2rem', display: 'flex', justifyContent: 'space-between' }}>
+          <span style={{ fontSize: '0.6rem', letterSpacing: '0.01em', color: S.muted }}>Judge's Oral Decision</span>
+          <button onClick={onRestart} style={{ ...btnSecondary, padding: '0.1rem 0.75rem', fontSize: '0.6rem' }}>New Round</button>
+        </div>
+        <div style={{ padding: '0.75rem 2rem', textAlign: 'center' }}>
+          <h1 style={{ fontFamily: 'inherit', fontSize: '2.2rem', fontWeight: 'bold', margin: 0, color: S.ink }}>Decision of the Court</h1>
+        </div>
+      </div>
+
+      <div style={{ maxWidth: '760px', margin: '0 auto', padding: '2rem 1.5rem', display: 'flex', flexDirection: 'column', gap: '2rem', background: `rgba(244,239,228,0.88)` }}>
+
+        {/* Resolution */}
+        <div>
+          <div style={sectionLabel}>Resolution</div>
+          <p style={{ fontSize: '0.95rem', fontStyle: 'italic', color: S.ink, borderLeft: `3px solid ${S.gold}`, paddingLeft: '0.75rem', margin: 0 }}>{topic}</p>
+          <p style={{ fontSize: '0.75rem', color: S.muted, marginTop: '0.25rem' }}>
+            You argued {userSide.toUpperCase()} as {userSpeaker === 1 ? '1st' : '2nd'} speaker
+          </p>
         </div>
 
         {result ? (
           <>
-            {/* Win/Loss */}
-            <div className={`rounded-2xl p-6 text-center shadow-lg ${userWon ? 'bg-emerald-600/30 border border-emerald-500/50' : 'bg-rose-600/30 border border-rose-500/50'}`}>
-              <div className="text-5xl mb-2">{userWon ? '🏆' : '📋'}</div>
-              <div className={`text-2xl font-black mb-1 ${userWon ? 'text-emerald-300' : 'text-rose-300'}`}>
-                {userWon ? 'You Win!' : result.winner.toUpperCase() + ' Wins'}
+            {/* Verdict */}
+            <div style={{ border: `2px solid ${userWon ? S.red : S.ink}`, padding: '1.5rem' }}>
+              <div style={{ ...sectionLabel, color: userWon ? S.red : S.muted }}>
+                {userWon ? '✦ Finding for the Affirmative' : '✦ Finding for the Negative'}
               </div>
-              <p className="text-slate-300 text-sm leading-relaxed mt-2">{result.rfd}</p>
+              <div style={{ fontSize: '2rem', fontWeight: 'bold', color: userWon ? S.red : S.ink, marginBottom: '0.75rem' }}>
+                {result.winner.toUpperCase()} WINS
+              </div>
+              <div className="rule-gold" style={{ marginBottom: '0.75rem' }} />
+              <p style={{ fontSize: '0.95rem', lineHeight: 1.7, color: S.ink, margin: 0 }}><strong>RFD:</strong> {result.rfd}</p>
             </div>
 
             {/* Voting issues */}
-            <div className="bg-white/5 rounded-xl border border-white/10 p-4">
-              <p className="text-xs text-slate-400 uppercase tracking-wider font-semibold mb-2">Key Voting Issues</p>
-              <p className="text-slate-200 text-sm leading-relaxed">{result.votingIssues}</p>
+            <div>
+              <div style={sectionLabel}>Key Voting Issues</div>
+              <div style={{ borderTop: `1px solid ${S.rule}`, borderBottom: `1px solid ${S.rule}`, padding: '0.75rem 0' }}>
+                <p style={{ fontSize: '0.9rem', lineHeight: 1.7, color: S.ink, margin: 0 }}>{result.votingIssues}</p>
+              </div>
             </div>
 
             {/* Speaker points */}
             <div>
-              <p className="text-xs text-slate-400 uppercase tracking-wider font-semibold mb-3">Speaker Points (out of 30)</p>
-              <div className="grid grid-cols-2 gap-3">
-                {(
-                  [
+              <div style={sectionLabel}>Speaker Points</div>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.9rem' }}>
+                <thead>
+                  <tr style={{ borderBottom: `2px solid ${S.ink}` }}>
+                    <th style={{ textAlign: 'left', padding: '0.4rem 0.5rem', fontWeight: 'bold', fontSize: '0.7rem', letterSpacing: '0.01em' }}>Speaker</th>
+                    <th style={{ textAlign: 'center', padding: '0.4rem 0.5rem', fontWeight: 'bold', fontSize: '0.7rem', letterSpacing: '0.01em' }}>Points</th>
+                    <th style={{ textAlign: 'left', padding: '0.4rem 0.5rem', fontWeight: 'bold', fontSize: '0.7rem', letterSpacing: '0.01em' }}>Notes</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {([
                     { label: 'Pro 1st', data: result.pro1, isUser: userSide === 'pro' && userSpeaker === 1 },
                     { label: 'Pro 2nd', data: result.pro2, isUser: userSide === 'pro' && userSpeaker === 2 },
                     { label: 'Con 1st', data: result.con1, isUser: userSide === 'con' && userSpeaker === 1 },
                     { label: 'Con 2nd', data: result.con2, isUser: userSide === 'con' && userSpeaker === 2 },
-                  ] as const
-                ).map(({ label, data, isUser }) => (
-                  <div key={label} className={`rounded-xl border p-4 ${isUser ? 'border-blue-500/50 bg-blue-600/10' : 'border-white/10 bg-white/5'}`}>
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-xs font-semibold text-slate-400">{label}{isUser ? ' (you)' : ''}</span>
-                      <span className="text-xl font-black text-white">{data.points}<span className="text-sm font-normal text-slate-500">/30</span></span>
-                    </div>
-                    <div className="h-1 bg-white/10 rounded-full mb-2">
-                      <div
-                        className="h-1 rounded-full bg-blue-500"
-                        style={{ width: `${((data.points - 20) / 10) * 100}%` }}
-                      />
-                    </div>
-                    <p className="text-xs text-slate-400 leading-snug">{data.feedback}</p>
-                  </div>
-                ))}
-              </div>
+                  ] as const).map(({ label, data, isUser }) => (
+                    <tr key={label} style={{ borderBottom: `1px solid ${S.rule}30`, background: isUser ? `${S.red}08` : 'transparent' }}>
+                      <td style={{ padding: '0.5rem', fontWeight: isUser ? 'bold' : 'normal', color: isUser ? S.red : S.ink }}>
+                        {label}{isUser ? ' (you)' : ''}
+                      </td>
+                      <td style={{ padding: '0.5rem', textAlign: 'center', fontWeight: 'bold', fontSize: '1.1rem', color: data.points >= 27 ? S.red : data.points >= 25 ? S.gold : S.ink }}>
+                        {data.points}<span style={{ fontSize: '0.7rem', fontWeight: 'normal', color: S.muted }}>/30</span>
+                      </td>
+                      <td style={{ padding: '0.5rem', fontSize: '0.82rem', color: S.muted, fontStyle: 'italic' }}>{data.feedback}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
 
             {/* Transcript */}
-            <div className="bg-white/5 rounded-xl border border-white/10 overflow-hidden">
-              <div className="px-4 py-2 border-b border-white/10">
-                <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Round Transcript</span>
-              </div>
-              <div className="p-4 flex flex-col gap-3 max-h-72 overflow-y-auto">
-                {speeches.map((s) => (
-                  <div key={s.slotId}>
-                    <p className={`text-xs font-semibold uppercase tracking-wider mb-1 ${s.byUser ? 'text-blue-400' : 'text-slate-500'}`}>
-                      {s.label}{s.byUser ? ' (you)' : ''}
+            <div>
+              <div style={sectionLabel}>Full Round Transcript</div>
+              <div style={{ borderTop: `2px solid ${S.ink}`, maxHeight: '300px', overflowY: 'auto' }}>
+                {speeches.map((s, i) => (
+                  <div key={s.slotId} style={{ borderBottom: `1px solid ${S.rule}30`, padding: '0.75rem 0' }}>
+                    <p style={{ fontSize: '0.65rem', letterSpacing: '0.01em', color: s.byUser ? S.red : S.gold, margin: '0 0 0.35rem', fontWeight: 'bold' }}>
+                      § {i + 1}. {s.label}{s.byUser ? ' — You' : ' — AI'}
                     </p>
-                    <p className="text-xs text-slate-300 leading-relaxed whitespace-pre-wrap">{s.text}</p>
+                    <p style={{ fontSize: '0.82rem', lineHeight: 1.7, color: S.ink, margin: 0, whiteSpace: 'pre-wrap' }}>{s.text}</p>
                   </div>
                 ))}
               </div>
             </div>
           </>
         ) : (
-          <div className="bg-rose-900/30 border border-rose-700/50 rounded-xl p-4 text-rose-300 text-sm">
-            Failed to get judge's decision.
-          </div>
+          <p style={{ color: S.red, fontSize: '0.9rem' }}>Failed to obtain judge's decision.</p>
         )}
       </div>
     </main>
@@ -936,71 +978,34 @@ export default function Page() {
   const [result,   setResult]   = useState<PFJudgeResult | null>(null);
 
   const handleStart = useCallback(({ topic: t, side: s, speaker: sp }: { topic: string; side: 'pro' | 'con'; speaker: 1 | 2 }) => {
-    setTopic(t);
-    setSide(s);
-    setSpeaker(sp);
-    setSpeeches([]);
-    setResult(null);
-    setPhase('debate');
+    setTopic(t); setSide(s); setSpeaker(sp); setSpeeches([]); setResult(null); setPhase('debate');
   }, []);
 
   const handleFinish = useCallback(async (completedSpeeches: CompletedSpeech[]) => {
     setSpeeches(completedSpeeches);
     setPhase('judging');
-
-    const transcript = completedSpeeches
-      .map((s) => `[${s.label}${s.byUser ? ' — USER' : ' — AI'}]\n${s.text}`)
-      .join('\n\n---\n\n');
-
+    const transcript = completedSpeeches.map((s) => `[${s.label}${s.byUser ? ' — USER' : ' — AI'}]\n${s.text}`).join('\n\n---\n\n');
     try {
-      const res  = await fetch('/api/pf-judge', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ topic, transcript }),
-      });
+      const res  = await fetch('/api/pf-judge', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ topic, transcript }) });
       const data = await res.json() as PFJudgeResult;
       setResult(data);
-    } catch {
-      setResult(null);
-    }
+    } catch { setResult(null); }
     setPhase('results');
   }, [topic]);
 
-  if (phase === 'setup') {
-    return <SetupScreen onStart={handleStart} />;
-  }
-
-  if (phase === 'debate') {
-    return (
-      <DebateScreen
-        topic={topic}
-        side={side}
-        speaker={speaker}
-        onFinish={handleFinish}
-      />
-    );
-  }
+  if (phase === 'setup')   return <SetupScreen onStart={handleStart} />;
+  if (phase === 'debate')  return <DebateScreen topic={topic} side={side} speaker={speaker} onFinish={handleFinish} />;
 
   if (phase === 'judging') {
     return (
-      <main className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 flex items-center justify-center font-sans text-white">
-        <div className="text-center flex flex-col items-center gap-4">
-          <div className="w-14 h-14 rounded-full border-4 border-blue-800 border-t-blue-400 animate-spin" />
-          <p className="text-slate-300 font-medium">Judge is reviewing the round…</p>
-          <p className="text-slate-500 text-sm">Reading all speeches and crossfire</p>
+      <main style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'inherit' }}>
+        <div style={{ textAlign: 'center' }}>
+          <p style={{ fontSize: '1.2rem', color: S.ink, marginBottom: '0.5rem' }}>The judge is deliberating…</p>
+          <p style={{ fontSize: '0.8rem', letterSpacing: '0.01em', color: S.gold }}>Reviewing all speeches and crossfire</p>
         </div>
       </main>
     );
   }
 
-  return (
-    <ResultsScreen
-      result={result}
-      userSide={side}
-      userSpeaker={speaker}
-      topic={topic}
-      speeches={speeches}
-      onRestart={() => setPhase('setup')}
-    />
-  );
+  return <ResultsScreen result={result} userSide={side} userSpeaker={speaker} topic={topic} speeches={speeches} onRestart={() => setPhase('setup')} />;
 }
